@@ -47,5 +47,13 @@ Never do two phases in one session. The only memory between sessions is `.work/<
 - To split work across parallel sessions (e.g. frontend and backend), `/wf-handoff --fork`; they keep in sync by
   posting events (done, changed, new, need, decided) with `/wf-sync`, never by sharing transcripts.
 
+## Resource hygiene (`wf-res.py`, limits in `harness.json` `resources`)
+- Start the project's services with `wf-res.py up` only when the phase needs them; all worktrees share them.
+- Before you STOP, stop every background process you started (dev server, watcher, test UI) unless the user asked to keep it.
+- Run tests with at most `resources.test_workers` workers when it is set; never raise parallelism to go faster.
+- Before heavy work (full suite, build, browser tests) run `wf-res.py preflight`; on a warning, tell the user what is running.
+- When a session's work is handed off or finished, say the old session should be closed (`/exit`), or `/clear` to reuse it.
+- Only stop or remove what belongs to this project; removing worktrees and pruning are a maintainer's call (`/wf-tidy`).
+
 ## Output
 - On substantive turns, lead with a TL;DR: findings, design choices, decisions needed from maintainers, next step.

@@ -79,6 +79,18 @@ BASE = {
     # Sync board between parallel sessions (wf-sync.py): the most a single prompt is shown from other sessions,
     # and where boards live: "" = the git dir (shared by worktrees), or an absolute path shared by several repos.
     "sync": {"max_entries": 20, "max_chars": 2000, "dir": ""},
+    # Machine resources (wf-res.py): the project's services, how parallel its tests run, and when idle services
+    # are stopped. compose_file "" = the harness starts no services; compose_project "" = the main checkout's
+    # directory name, so every worktree shares one set of services. test_workers 0 = not capped.
+    "resources": {
+        "compose_file": "",
+        "compose_project": "",
+        "test_workers": 0,
+        "idle_minutes": 60,
+        "idle_cpu_percent": 5,
+        "min_free_mem_mb": 1024,
+        "banner": True,
+    },
     # Work-item tracks (wf-new.sh --track). "standard" uses `review`; "lite" is for small, low-risk changes
     # and is upgraded to standard automatically when the diff outgrows it (see wf-track.py).
     "tracks": {

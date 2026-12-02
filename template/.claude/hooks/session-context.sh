@@ -45,4 +45,6 @@ for sp in (root / wd).glob("*/state.json"):
 else:
     print("[harness] no work item on this branch. Start one with: .claude/harness/scripts/wf-new.sh <slug> \"<brief>\"")
 PY
+# Machine line: load, free memory, sessions, running project services. Also records activity for wf-res.py reap.
+python3 "$root/.claude/harness/scripts/wf-res.py" banner --touch 2>/dev/null || true
 exit 0

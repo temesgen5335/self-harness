@@ -11,7 +11,7 @@
 # the loop always waits for a human at every commit point.
 # Tools per session: harness.json loop.review_tools / loop.fix_tools.
 # Each session's duration, cost, turns and refused tool calls go to <work>/metrics.jsonl
-# (wf-metrics.py <slug> summary).
+# (wf-metrics.py <slug> summary). Before each round, wf-res.py preflight warns when memory is low.
 set -euo pipefail
 slug="${1:-}"; shift || true
 manual=0; fix_sid=""
@@ -53,6 +53,7 @@ FIX_TOOLS="$(tools loop.fix_tools)"
 for ((i = 1; i <= max; i++)); do
   wait_for_clean_tree
   before="$(latest_review)"
+  python3 "$H/wf-res.py" preflight || echo "(continuing; low memory makes the review's checks slow or flaky)"
   echo "== Round: fresh review session =="
   session review "$((before + 1))" "/wf-review $slug" --allowedTools "$REVIEW_TOOLS" || echo "review session exited non-zero"
   if [[ -n "$(code_status)" ]]; then

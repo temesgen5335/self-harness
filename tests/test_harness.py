@@ -1074,5 +1074,155 @@ class TestSync(Base):
         self.assertFalse(list(self.tmp.glob("p/.git/harness-sync")))
 
 
+
+FAKE_DOCKER = r"""#!/usr/bin/env python3
+# Stand-in for docker: containers come from DOCKER_STATE; every call is logged to DOCKER_LOG.
+import json, os, sys
+a = sys.argv[1:]
+with open(os.environ["DOCKER_LOG"], "a") as f:
+    f.write(json.dumps(a) + "\n")
+state = json.load(open(os.environ["DOCKER_STATE"]))
+if a[0] == "ps":
+    project = next(x for x in a if x.startswith("label=")).split("=", 2)[2]
+    for c in state:
+        if c["project"] == project:
+            print("\t".join([c["id"], c["name"], c["state"], c["status"]]))
+elif a[0] == "stats":
+    for c in state:
+        if c["id"] in a:
+            print(f"{c['id']}\t{c['cpu']}%")
+"""
+
+
+class TestResources(Base):
+    def setUp(self):
+        super().setUp()
+        self.repo = make_repo(self.tmp, "proj")
+        bindir = self.tmp / "bin"; bindir.mkdir()
+        (bindir / "docker").write_text(FAKE_DOCKER); (bindir / "docker").chmod(0o755)
+        self.log, self.state = self.tmp / "docker.log", self.tmp / "docker.json"
+        self.containers([
+            ("c1", "proj-db-1", "running", 0.1, "proj"),     # idle: reaped
+            ("c2", "proj-redis-1", "running", 40.0, "proj"),  # busy: kept
+            ("c3", "other-db-1", "running", 0.0, "other"),   # another project: never touched
+            ("c4", "proj-old-1", "exited", 0.0, "proj")])
+        self.env = {**ENV, "PATH": f"{bindir}:{ENV['PATH']}", "DOCKER_LOG": str(self.log),
+                    "DOCKER_STATE": str(self.state)}
+
+    def containers(self, rows):
+        self.state.write_text(json.dumps([{"id": i, "name": n, "state": s, "status": s, "cpu": c, "project": p}
+                                          for i, n, s, c, p in rows]))
+
+    def res(self, *args, check=False):
+        return run(["python3", ".claude/harness/scripts/wf-res.py", *args], self.repo, check=check, env=self.env)
+
+    def stops(self):
+        calls = [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
+        return [c[1:] for c in calls if c[0] == "stop"]
+
+    def age_activity(self, minutes):
+        f = self.repo / ".git/harness-res/last-active"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        import datetime
+        t = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=minutes)
+        f.write_text(t.isoformat(timespec="seconds"))
+
+    def test_install_ships_defaults_rules_and_the_tidy_skill(self):
+        cfg = json.loads(run(["python3", ".claude/harness/scripts/hconfig.py", "resources"], self.repo).stdout)
+        self.assertEqual((cfg["compose_file"], cfg["test_workers"], cfg["idle_minutes"]), ("", 0, 60))
+        self.assertTrue((self.repo / ".claude/skills/wf-tidy/SKILL.md").exists())
+        self.assertIn("## Resource hygiene", (self.repo / ".claude/harness/RULES.md").read_text())
+        self.assertIn("test_workers", (self.repo / "AGENTS.md").read_text())
+
+    def test_banner_shows_the_machine_and_records_activity(self):
+        set_cfg(self.repo, resources={"test_workers": 2})
+        out = run([str(self.repo / ".claude/hooks/session-context.sh")], self.repo, env=self.env).stdout
+        line = next(l for l in out.splitlines() if l.startswith("[harness] machine:"))
+        self.assertIn("2 project container(s) running", line)
+        self.assertIn("test workers ≤ 2", line)
+        self.assertTrue((self.repo / ".git/harness-res/last-active").exists())
+        set_cfg(self.repo, resources={"banner": False})
+        out = run([str(self.repo / ".claude/hooks/session-context.sh")], self.repo, env=self.env).stdout
+        self.assertNotIn("[harness] machine:", out)
+
+    def test_banner_never_breaks_a_session_without_docker(self):
+        env = {**ENV, "PATH": "/usr/bin:/bin"}
+        r = run([str(self.repo / ".claude/hooks/session-context.sh")], self.repo, env=env)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("[harness] machine:", r.stdout)
+        self.assertNotIn("container", r.stdout.split("[harness] machine:")[1])
+
+    def test_reap_stops_only_idle_containers_of_this_project(self):
+        self.age_activity(120)
+        r = self.res("reap", "--dry-run")
+        self.assertIn("would stop: proj-db-1", r.stdout)
+        self.assertEqual(self.stops(), [])
+        r = self.res("reap")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.stops(), [["c1"]])
+        self.assertIn("kept: proj-redis-1 is busy", r.stdout)
+
+    def test_recent_activity_keeps_services(self):
+        self.age_activity(5)
+        r = self.res("reap")
+        self.assertIn("kept: last activity 5 min ago", r.stdout)
+        self.assertEqual(self.stops(), [])
+
+    @unittest.skipUnless(pathlib.Path("/proc/self/comm").exists(), "session working directories need /proc")
+    def test_a_claude_session_in_a_worktree_keeps_services(self):
+        self.age_activity(120)
+        fake = self.tmp / "claude"; shutil.copy(shutil.which("sleep"), fake)
+        p = subprocess.Popen([str(fake), "30"], cwd=self.repo)
+        try:
+            r = self.res("reap")
+        finally:
+            p.kill(); p.wait()
+        self.assertIn("kept: 1 Claude session(s) working in this project", r.stdout)
+        self.assertEqual(self.stops(), [])
+
+    def test_down_without_a_compose_file_stops_by_project_label(self):
+        r = self.res("down")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.stops(), [["c1", "c2"]])
+
+    def test_up_uses_the_shared_compose_project_and_records_activity(self):
+        r = self.res("up")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("set resources.compose_file", r.stderr)
+        (self.repo / "compose.yml").write_text("services: {}\n")
+        set_cfg(self.repo, resources={"compose_file": "compose.yml"})
+        r = self.res("up", "db")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        last = json.loads(self.log.read_text().splitlines()[-1])
+        self.assertEqual(last, ["compose", "-p", "proj", "-f", str(self.repo.resolve() / "compose.yml"), "up", "-d", "db"])
+        self.assertTrue((self.repo / ".git/harness-res/last-active").exists())
+
+    def test_worktrees_share_the_main_checkouts_services(self):
+        commit_all(self.repo)
+        run([".claude/harness/scripts/wf-new.sh", "demo", "try it"], self.repo)
+        wt = self.tmp / "proj.worktrees/demo"
+        r = run(["python3", ".claude/harness/scripts/wf-res.py", "status", "--json"], wt, env=self.env)
+        self.assertEqual(json.loads(r.stdout)["project"], "proj")
+
+    def test_retire_lists_the_commands_and_removes_nothing(self):
+        commit_all(self.repo)
+        run([".claude/harness/scripts/wf-new.sh", "demo", "try it"], self.repo)
+        wt = self.tmp / "proj.worktrees/demo"
+        r = self.res("retire", "demo")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f'git worktree remove "{wt}"', r.stdout)
+        self.assertIn("git branch -d feat/demo", r.stdout)   # nothing committed on it yet, so it counts as merged
+        self.assertTrue(wt.exists())
+        self.assertEqual(self.stops(), [])
+        self.assertEqual(self.res("retire", "nope").returncode, 3)
+
+    def test_preflight_warns_when_memory_is_low(self):
+        self.assertEqual(self.res("preflight").returncode, 0)
+        set_cfg(self.repo, resources={"min_free_mem_mb": 10 ** 9})
+        r = self.res("preflight")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("low memory", r.stdout)
+        self.assertIn("proj-db-1", r.stdout)
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

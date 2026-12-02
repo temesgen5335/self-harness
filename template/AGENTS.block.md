@@ -10,3 +10,5 @@ These rules apply to every coding agent, not only Claude:
   conversation. Commits use Conventional Commits (`.claude/harness/COMMITS.md`): concise type-tagged title,
   short body, and no Co-Authored-By or other AI attribution.
 - Never rewrite history, discard others' changes, or bypass git hooks (`--no-verify`).
+- Use machine resources sparingly: stop the dev servers, watchers and services you started when you finish, and
+  respect `resources.test_workers` (`.claude/harness/scripts/wf-res.py status` shows what is running).
