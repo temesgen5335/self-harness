@@ -110,7 +110,27 @@ unbounded test parallelism added up.
 | M4 | `RULES.md` resource hygiene, AGENTS.md line, `/wf-tidy`, `/wf-handoff` says to close the old session | test (installed); manual (skills) |
 | M5 | Not built: a machine-wide reaper timer (`bootstrap.sh --with-reaper`), peak memory per session in `metrics.jsonl`, presets with laptop and VPS limits | — |
 
+## Stage 9: encode, verify, prune (2026-12-18)
+Input: Lauren Tan's AI Engineer CODE 2026 talk ("All Code Is Slop (Except Mine)") and pstack
+(`cursor/plugins/pstack`, MIT). Her rule: put each constraint at the strongest level that holds it (code, then
+verification, then prose), turn each correction into a check, prove behaviour in the running app, and keep only the
+prose that measurably helps. A /no-prose audit of this harness found the guard, commit hook, gate and lite track
+already in code, and four gaps: no correction-to-check loop, phase rules that were prose only, verification by
+command output only, and evals built but never run.
+
+| ID | Change | Acceptance |
+|---|---|---|
+| N1 | `wf-state.py` transition table and proofs (spec approval by a maintainer, PASS gate, validation result); `--force` recorded; `workflow.enforce_transitions` | test |
+| N2 | `gate.diff_scan`: added workarounds, suppressions and skipped tests listed in `50-gate.md`; warn / block / off | test |
+| N3 | `/wf-correct`, `LESSONS.md`, `wf-lessons.py`; gate and banner report unenforced rows (`lessons.unenforced`); reinstall keeps the table | test; manual (skill) |
+| N4 | `/wf-verify-setup` (verify skill + feature map), `/wf-validate` and adversary use it, `validation.evidence_required` | test (evidence check); manual (skill, not yet run on a real app) |
+| N5 | /no-prose pass on `RULES.md` and the AGENTS.md block: restated mechanisms removed; three judgment pointers added | test (suite) |
+| N6 | Not built: ablation of `RULES.md` / `RUBRIC.md` (full vs trimmed vs minimal) with the `evals/` rig. Needs G1/G2 run first, which costs real tokens | — |
+| N7 | Not built: an Edit/Write hook that keeps interactive `/wf-review` sessions out of source (only headless `wf-loop.sh` scopes writes today) | — |
+
 ## Open questions
+- Should `validation.evidence_required` be on in the `guided` profile or the team preset?
+- Should `lessons.unenforced` and `gate.diff_scan` block in `strict`?
 - Local mode: should `wf-new.sh` offer a `--sync` to refresh the harness copy in existing worktrees after an update?
 - Should `strict` also add Claude Code `permissions.deny` rules as a second layer under the hook? (Currently the hook is the only layer, so `ask` works.)
 - Confirm that the current Claude Code CLI still accepts `Task` in `--allowedTools` (`wf-loop.sh` lists both `Agent` and `Task`).

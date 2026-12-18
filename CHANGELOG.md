@@ -7,6 +7,15 @@ versions follow [Semantic Versioning](https://semver.org/). Nothing has been tag
 ## [Unreleased]
 
 ### Added
+- `/wf-correct` and `.claude/harness/LESSONS.md`: a correction is encoded at the highest level that works
+  (architecture, type, lint or check whose error names the fix, test; prose last) and recorded with its enforcer.
+  `wf-lessons.py` reports rows nothing enforces; the gate (`lessons.unenforced`) and the session banner show them.
+  Reinstalls keep the table.
+- `/wf-verify-setup` writes a project verify skill (launch, doctor, drive, evidence, cleanup) and a feature map, so
+  `/wf-validate` and the adversary can prove behaviour in the running app. `validation.evidence_required` makes
+  `validated` wait for captured evidence.
+- The gate's `Workaround scan` lists added workaround comments, lint and type suppressions, skipped tests and
+  `setTimeout(…, 0)` (`gate.diff_scan`: warn by default, or block / off).
 - `/wf-handoff` continues a session in a fresh one, or with `--fork` starts a parallel session with its own goal.
   - The handoff file gets its facts from the script (transcript path, git state, board).
   - Claude fills the rest: constraints quoted verbatim, verified vs believed, ownership, resume steps.
@@ -35,6 +44,10 @@ versions follow [Semantic Versioning](https://semver.org/). Nothing has been tag
   - `/wf-tidy` proposes what to stop or remove and acts only on what a maintainer confirms.
 
 ### Changed
+- `wf-state.py` refuses phase changes that skip the workflow or lack their proof: `approved` needs `Status: Approved`
+  and a maintainer in `approved_by`, `passed` a PASS gate, `validated` a go result. `--force forced_by=<maintainer>`
+  overrides and is recorded in the state's history; `workflow.enforce_transitions: false` turns it off.
+- `RULES.md` and the AGENTS.md block no longer restate what code enforces (lite-track mechanics, commit format).
 - `/wf-handoff` tells you to close the old session after a continue handoff; an idle session still holds memory.
 - `wf-loop.sh` warns before each round when memory is low (`wf-res.py preflight`).
 - A preset's command that the repo cannot run (missing script, make target or package.json script) is replaced
