@@ -125,7 +125,7 @@ command output only, and evals built but never run.
 | N3 | `/wf-correct`, `LESSONS.md`, `wf-lessons.py`; gate and banner report unenforced rows (`lessons.unenforced`); reinstall keeps the table | test; manual (skill) |
 | N4 | `/wf-verify-setup` (verify skill + feature map), `/wf-validate` and adversary use it, `validation.evidence_required` | test (evidence check); manual (skill, not yet run on a real app) |
 | N5 | Trim of `RULES.md` and the AGENTS.md block: restated mechanisms removed, three judgment pointers added (size about the same). Not a full /no-prose pass: that needs N6 | test (suite) |
-| N6 | Not built: ablation of `RULES.md` / `RUBRIC.md` (full vs trimmed vs minimal) with the `evals/` rig. Needs G1/G2 run first, which costs real tokens | — |
+| N6 | G1 run (2026-12-18): 5/5 caught and blocked, control passed, $21.62; `swallowed-error` was filed by security, not the expected lens. Not built: ablation of `RULES.md` / `RUBRIC.md` (full vs trimmed vs minimal) with the `evals/` rig. Needs G1/G2 run first, which costs real tokens | — |
 | N8 | Not built (from the automated review): diff scan from `git merge-base origin/<base> HEAD` so upstream merges are not attributed to the change; local `uninstall.sh` keeps `LESSONS.md`, `checks/` and the verify skill unless `--purge-work` | — |
 | N7 | Not built: an Edit/Write hook that keeps interactive `/wf-review` sessions out of source (only headless `wf-loop.sh` scopes writes today) | — |
 

@@ -2,7 +2,9 @@
 
 Does a headless `/wf-review` catch known defects, and does it give the same answer twice?
 
-**Status: built and unit-tested, not yet run against a model.** No catch rates are claimed until a run is committed to `results/`.
+**Status: first run committed (2026-12-18, one run per case, CLI default model):** 5/5 seeded defects caught and
+blocked, `clean-control` passed with no findings, $21.62 in total. One run is not a consistency measure: G2
+(`--runs 3`) is still to do. Results: `results/20261218T162110Z.json`, `results/20261218T164357Z.json`.
 
 ## Cases
 
