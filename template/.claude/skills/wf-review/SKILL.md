@@ -45,7 +45,7 @@ A lite work item gets fewer reviewers only while it stays small; the plan upgrad
 6. Write `.work/<slug>/40-reviews/R<n>.md`: TL;DR, check results, findings ordered by exposure
    (each: what, where, evidence, fix, regression test), and what is genuinely good (one short list).
 7. Run `python3 .claude/harness/scripts/gate.py <slug>` and include its verdict.
-8. `wf-state.py <slug> set phase=reviewed review_round=<n>`; on PASS also `phase=passed`.
+8. `wf-state.py <slug> set phase=reviewed review_round=<n>`; on PASS, then a second call `set phase=passed`.
 
 ## Finish with
 TL;DR: verdict, top 3 risks, and the exact next step

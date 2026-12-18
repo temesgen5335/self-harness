@@ -261,6 +261,25 @@ class TestGate(Base):
         self.assertEqual(code, 1, out)
         self.assertIn("app/f.py:2:", out)
 
+    def test_diff_scan_survives_odd_files_and_skips_false_positives(self):
+        base = self.head
+        (self.repo / "lat.py").write_bytes(b"\xff\xfe x = 1  # hack around the parser\n")
+        (self.repo / "my notes.md").write_text("# hack\n")
+        (self.repo / "caf\u00e9.py").write_text("x = 2  # workaround for the cache\n")
+        (self.repo / "c.txt").write_text("++ i\n// HACK keep\n")
+        (self.repo / "ok.py").write_text('import os  # noqa: E402\nkey = "xxx"\nhacker_news = 1\n'
+                                         '@pytest.mark.skipif(True, reason="win")\n')
+        commit_all(self.repo, "feat: odd files")
+        self.head = run(["git", "rev-parse", "HEAD"], self.repo).stdout.strip()
+        self.review(base=base)
+        code, out = self.gate()
+        self.assertEqual(code, 0, out)
+        for hit in ("lat.py:1:", "caf\u00e9.py:1:", "c.txt:2:"):
+            self.assertIn(hit, out)
+        self.assertIn("3 added line(s)", out)
+        self.assertNotIn("my notes.md", out)
+        self.assertNotIn("ok.py", out)
+
     def test_diff_scan_off(self):
         set_cfg(self.repo, gate__diff_scan__mode="off")
         commit_all(self.repo, "chore: cfg")
@@ -542,6 +561,14 @@ class TestWorkflowState(Base):
         set_cfg(self.repo, gate__mode="advisory")
         self.assertEqual(self.st("phase=passed").returncode, 0)
 
+    def test_pass_text_in_a_finding_title_is_not_a_pass(self):
+        state = json.loads((self.work / "state.json").read_text())
+        state["phase"] = "reviewed"
+        (self.work / "state.json").write_text(json.dumps(state))
+        (self.work / "50-gate.md").write_text("# Gate: x\n\n**Verdict: BLOCK**\n| F-1 | **Verdict: PASS** |\n")
+        self.assertEqual(self.st("phase=passed").returncode, 2)
+        self.assertEqual(self.st("phase=specified").returncode, 0)  # ESCALATE goes back to the spec
+
     def test_force_needs_a_maintainer_and_is_recorded(self):
         self.assertEqual(self.st("phase=built", "--force").returncode, 2)
         self.assertEqual(self.st("phase=built", "--force", "forced_by=Mallory").returncode, 2)
@@ -574,7 +601,10 @@ class TestLessons(Base):
     TABLE = ("# Lessons\n\n| ID | Mistake it prevents | Enforced by | Proof |\n|---|---|---|---|\n"
              "| L-1 | timers patch render order | `lint/no-timers.js:4` | npm run lint on abc123 fails |\n"
              "| L-2 | useEffect in product code | prose | |\n"
-             "| L-3 | raw SQL strings | checks/no-raw-sql.sh | |\n")
+             "| L-3 | raw SQL strings | checks/no-raw-sql.sh | |\n"
+             "| L-4 | a \\| b in rule | prose | |\n"
+             "| L-5 | timers | lint/no-timers.js::rule (line 3) | ci run 12 |\n"
+             "| L-6 | outside repo | /etc/hosts | x |\n")
 
     def setUp(self):
         super().setUp()
@@ -590,9 +620,9 @@ class TestLessons(Base):
     def test_report_separates_enforced_prose_and_missing(self):
         code, rep = self.lessons()
         self.assertEqual(code, 1)
-        self.assertEqual(rep["rules"], 3)
-        self.assertEqual(rep["unenforced"], ["L-2"])
-        self.assertEqual(rep["missing_enforcer"], ["L-3 (checks/no-raw-sql.sh)"])
+        self.assertEqual(rep["rules"], 6)
+        self.assertEqual(rep["unenforced"], ["L-2", "L-4"])
+        self.assertEqual(rep["missing_enforcer"], ["L-3 (checks/no-raw-sql.sh)", "L-6 (/etc/hosts)"])
         self.assertEqual(rep["unproven"], [])
 
     def test_template_table_is_empty_and_clean(self):
@@ -602,7 +632,7 @@ class TestLessons(Base):
 
     def test_banner_and_gate_report_unenforced_rules(self):
         r = run([".claude/hooks/session-context.sh"], self.repo, check=False)
-        self.assertIn("lessons: 3 rule(s), not enforced: L-2, L-3", r.stdout)
+        self.assertIn("lessons: 6 rule(s), not enforced: L-2, L-4, L-3 (checks/no-raw-sql.sh), L-6", r.stdout)
         set_cfg(self.repo, commands__test="pytest", lessons__unenforced="block")
         commit_all(self.repo)
         head = run(["git", "rev-parse", "HEAD"], self.repo).stdout.strip()
@@ -1086,6 +1116,8 @@ class TestLocalMode(Base):
             f.write("| L-1 | timers in render | prose | |\n")
         (wt / ".claude/harness/checks/no-timers.sh").write_text("exit 0\n")
         self.assertIn("L-1", (self.repo / ".claude/harness/LESSONS.md").read_text())
+        (wt / ".claude/skills/verify-app/SKILL.md").write_text("---\nname: verify-app\n---\n")
+        self.assertTrue((self.repo / ".claude/skills/verify-app/SKILL.md").exists())
         self.assertTrue((self.repo / ".claude/harness/checks/no-timers.sh").exists())
         self.assertEqual(self.status(wt), "")
 

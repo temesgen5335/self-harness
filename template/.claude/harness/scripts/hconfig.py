@@ -72,12 +72,12 @@ BASE = {
         # mode: off | warn | block. patterns are case-insensitive regexes; exclude are path globs.
         "diff_scan": {
             "mode": "warn",
-            "patterns": [r"\b(hack|kludge|workaround|work around|temporary fix|xxx)\b",
+            "patterns": [r"(#|//|/\*|--)\s*.*\b(hack|kludge|workaround|work around|temporary fix)\b",
                          r"eslint-disable", r"@ts-(ignore|expect-error|nocheck)", r"#\s*type:\s*ignore",
-                         r"#\s*noqa\b", r"//\s*nolint", r"pragma: no cover",
-                         r"\b(it|describe|test)\.skip\(|\bx(it|describe)\(|@pytest\.mark\.skip|@unittest\.skip",
+                         r"//\s*nolint", r"pragma: no cover",
+                         r"\b(it|describe|test)\.skip\(|\bx(it|describe)\(|@pytest\.mark\.skip\b(?!if)|@unittest\.skip\(",
                          r"setTimeout\([^)]*,\s*0\s*\)"],
-            "exclude": ["**/*.md", "**/CHANGELOG*"],
+            "exclude": ["**/*.md", "**/CHANGELOG*", ".claude/**", "**/fixtures/**", "**/__fixtures__/**"],
             "max_listed": 20,
         },
     },

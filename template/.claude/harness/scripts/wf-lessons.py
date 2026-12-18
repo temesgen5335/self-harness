@@ -21,7 +21,8 @@ from hconfig import ConfigError, load  # noqa: E402
 def rows(text: str) -> list[dict]:
     out = []
     for line in text.splitlines():
-        cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.lstrip().startswith("|") else []
+        cells = [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))] \
+            if line.lstrip().startswith("|") else []
         if len(cells) < 4 or cells[0] in ("ID", "") or set(cells[0]) <= set("-: "):
             continue
         out.append({"id": cells[0], "rule": cells[1], "enforced_by": cells[2].strip("`"), "proof": cells[3]})
@@ -33,14 +34,15 @@ def report(root: pathlib.Path, cfg: dict) -> dict:
     items = rows(path.read_text()) if path.exists() else []
     unenforced, missing, unproven = [], [], []
     for r in items:
-        ref = re.split(r"[:#]\d", r["enforced_by"], maxsplit=1)[0].strip()
+        ref = re.split(r"::|[:#]\d|\s", r["enforced_by"].strip(), maxsplit=1)[0].strip("`")
+        target = (root / ref).resolve()
         if not ref or ref.lower() in ("prose", "none", "-", "n/a"):
             unenforced.append(r["id"])
-        elif not (root / ref).exists():
+        elif root.resolve() not in (target, *target.parents) or not target.exists():
             missing.append(f"{r['id']} ({ref})")
         elif not r["proof"] or r["proof"] in ("-", "n/a"):
             unproven.append(r["id"])
-    return {"file": str(path.relative_to(root)), "rules": len(items), "unenforced": unenforced,
+    return {"file": str(path.relative_to(root)) if root in (path, *path.parents) else str(path), "rules": len(items), "unenforced": unenforced,
             "missing_enforcer": missing, "unproven": unproven}
 
 

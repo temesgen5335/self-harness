@@ -31,7 +31,7 @@ TRANSITIONS = {
     "approved": {"building", "specified"},
     "building": {"built", "specified"},
     "built": {"reviewed", "building"},
-    "reviewed": {"fixing", "passed"},
+    "reviewed": {"fixing", "passed", "specified"},  # specified: ESCALATE sends the work back to the spec
     "fixing": {"built", "reviewed", "specified"},
     "passed": {"validated", "validation-hold", "released", "fixing", "reviewed"},
     "validation-hold": {"fixing"},
@@ -62,7 +62,7 @@ def refusal(state: dict, new: dict, work: pathlib.Path, cfg: dict) -> str | None
             return f"approved_by '{who}' is not a maintainer (team in harness.json)"
     if nxt == "passed" and cfg.get("gate", {}).get("mode", "enforce") == "enforce":
         gate = work / "50-gate.md"
-        if not gate.exists() or "**Verdict: PASS**" not in gate.read_text():
+        if not gate.exists() or not re.search(r"^\*\*Verdict: PASS\*\*", gate.read_text(), re.M):
             return "passed needs a PASS verdict in 50-gate.md (run gate.py)"
     if nxt == "validated" and new.get("validation") not in ("go", "go-with-risk"):
         return "validated needs validation=go or validation=go-with-risk in the same call"
@@ -104,6 +104,7 @@ def main() -> int:
                 print("wf-state: --force needs forced_by=<maintainer in harness.json team>", file=sys.stderr); return 2
             new.setdefault("history", state.get("history", []))
             new["history"] = list(new["history"]) + [{"forced": why, "by": by, "date": dt.date.today().isoformat()}]
+    new.pop("forced_by", None)
     if "phase" in new and new["phase"] != state.get("phase"):
         hist = list(new.get("history", state.get("history", [])))
         hist.append({"from": state.get("phase"), "to": new["phase"],

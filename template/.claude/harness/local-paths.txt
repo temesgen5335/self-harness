@@ -7,7 +7,7 @@
 .claude/hooks/session-context.sh
 .claude/hooks/sync-context.sh
 .claude/skills/wf-*/
-.claude/skills/verify-app/
+.claude/skills/verify-app
 .claude/agents/wf-*.md
 .claude/settings.local.json
 .work

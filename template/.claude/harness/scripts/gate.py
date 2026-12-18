@@ -142,15 +142,20 @@ def diff_scan(base: str, work_dir: str, sc: dict) -> list[str]:
     pats = [re.compile(x, re.I) for x in sc.get("patterns", [])]
     if not pats:
         return []
-    out = git("diff", "-U0", "--no-color", f"{base}..HEAD", "--", ".", f":(exclude){work_dir}", check=False)
-    hits, path, line = [], "", 0
+    out = subprocess.run(["git", "-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff",
+                          "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", f"{base}..HEAD", "--", ".",
+                          f":(exclude){work_dir}"], capture_output=True, encoding="utf-8", errors="replace").stdout
+    hits, path, line, prev = [], "", 0, ""
     for raw in out.splitlines():
-        if raw.startswith("+++ "):
-            path = raw[6:] if raw.startswith("+++ b/") else ""
-        elif raw.startswith("@@"):
+        if raw.startswith("+++ ") and (prev.startswith("--- a/") or prev == "--- /dev/null"):
+            path = raw[6:].rstrip("\t") if raw.startswith("+++ b/") else ""
+            prev = raw
+            continue
+        prev = raw
+        if raw.startswith("@@"):
             m = re.search(r"\+(\d+)", raw)
             line = int(m.group(1)) if m else 0
-        elif raw.startswith("+") and path:
+        if raw.startswith("+") and path:
             if not any(fnmatch.fnmatch(path, g) or fnmatch.fnmatch("/" + path, g) for g in sc.get("exclude", [])) \
                     and any(x.search(raw[1:]) for x in pats):
                 hits.append(f"{path}:{line}: {raw[1:].strip()[:120]}")

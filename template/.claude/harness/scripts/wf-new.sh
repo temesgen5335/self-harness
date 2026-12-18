@@ -51,7 +51,7 @@ sync_local_harness() {
   done < "$src/.claude/harness/local-paths.txt"
   # Project knowledge written from any worktree must outlive it: link, do not copy, the lesson table, the checks
   # /wf-correct adds and the verify skill, so every worktree reads and writes the main checkout's copy.
-  mkdir -p "$src/.claude/harness/checks"
+  mkdir -p "$src/.claude/harness/checks" "$src/.claude/skills/verify-app"
   for p in .claude/harness/LESSONS.md .claude/harness/checks .claude/skills/verify-app; do
     [[ -e "$src/$p" ]] || continue
     mkdir -p "$dst/$(dirname "$p")"; rm -rf "${dst:?}/$p"; ln -s "$(cd "$(dirname "$src/$p")" && pwd -P)/$(basename "$p")" "$dst/$p"
