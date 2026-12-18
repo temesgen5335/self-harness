@@ -534,6 +534,14 @@ class TestWorkflowState(Base):
         (self.work / "50-gate.md").write_text("# Gate: x\n\n**Verdict: PASS** · mode enforce\n")
         self.assertEqual(self.st("phase=passed").returncode, 0)
 
+    def test_advisory_or_off_gate_does_not_hold_passed(self):
+        state = json.loads((self.work / "state.json").read_text())
+        state["phase"] = "reviewed"
+        (self.work / "state.json").write_text(json.dumps(state))
+        (self.work / "50-gate.md").write_text("# Gate: x\n\n**Verdict: BLOCK** · mode advisory\n")
+        set_cfg(self.repo, gate__mode="advisory")
+        self.assertEqual(self.st("phase=passed").returncode, 0)
+
     def test_force_needs_a_maintainer_and_is_recorded(self):
         self.assertEqual(self.st("phase=built", "--force").returncode, 2)
         self.assertEqual(self.st("phase=built", "--force", "forced_by=Mallory").returncode, 2)
@@ -1070,6 +1078,16 @@ class TestLocalMode(Base):
         self.assertTrue((self.repo / ".work/demo/00-brief.md").exists(), "work dir not shared with main checkout")
         self.assertEqual(self.status(wt), "")
         self.assertEqual(guard(wt, "git push"), "ask")
+
+    def test_worktree_shares_lessons_and_checks_with_the_main_checkout(self):
+        run([".claude/harness/scripts/wf-new.sh", "demo", "try it"], self.repo)
+        wt = self.tmp / "p.worktrees/demo"
+        with open(wt / ".claude/harness/LESSONS.md", "a") as f:
+            f.write("| L-1 | timers in render | prose | |\n")
+        (wt / ".claude/harness/checks/no-timers.sh").write_text("exit 0\n")
+        self.assertIn("L-1", (self.repo / ".claude/harness/LESSONS.md").read_text())
+        self.assertTrue((self.repo / ".claude/harness/checks/no-timers.sh").exists())
+        self.assertEqual(self.status(wt), "")
 
     def test_gate_runs_in_local_mode(self):
         set_cfg(self.repo, review__adversary=False, review__lenses=["correctness"])

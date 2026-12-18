@@ -6,7 +6,7 @@ Usage: wf-state.py <slug> get [key]
 
 A phase change is refused (exit 2) when it skips the workflow or its proof is missing:
   approved   20-spec.md says `Status: Approved` and approved_by=<maintainer> names someone in harness.json team
-  passed     50-gate.md says `Verdict: PASS`
+  passed     50-gate.md says `Verdict: PASS` (when gate.mode is enforce; advisory and off do not stop work)
   validated  validation=go or validation=go-with-risk in the same call, and evidence/ is not empty when
              validation.evidence_required
 --force with forced_by=<maintainer> overrides a refusal; it is recorded in the state's history.
@@ -60,7 +60,7 @@ def refusal(state: dict, new: dict, work: pathlib.Path, cfg: dict) -> str | None
             return "approved needs approved_by=<maintainer>"
         if team_members(cfg) and not is_team_member(cfg, who):
             return f"approved_by '{who}' is not a maintainer (team in harness.json)"
-    if nxt == "passed":
+    if nxt == "passed" and cfg.get("gate", {}).get("mode", "enforce") == "enforce":
         gate = work / "50-gate.md"
         if not gate.exists() or "**Verdict: PASS**" not in gate.read_text():
             return "passed needs a PASS verdict in 50-gate.md (run gate.py)"
