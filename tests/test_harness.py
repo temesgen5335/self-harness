@@ -451,6 +451,71 @@ class TestWfNew(Base):
         self.assertEqual(json.loads((repo / ".work/t2/state.json").read_text())["track"], "lite")
 
 
+class TestWorkflowState(Base):
+    def setUp(self):
+        super().setUp()
+        self.repo = make_repo(self.tmp)
+        self.work = self.repo / ".work/x"
+        self.st("phase=new", "track=standard")
+
+    def st(self, *kv):
+        return run(["python3", ".claude/harness/scripts/wf-state.py", "x", "set", *kv], self.repo, check=False)
+
+    def phase(self):
+        return json.loads((self.work / "state.json").read_text())["phase"]
+
+    def walk_to_specified(self):
+        for ph in ("investigated", "specified"):
+            self.assertEqual(self.st(f"phase={ph}").returncode, 0)
+
+    def test_skipping_a_phase_is_refused(self):
+        r = self.st("phase=building")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("skips the workflow", r.stderr)
+        self.assertEqual(self.phase(), "new")
+
+    def test_lite_track_may_skip_investigation_only(self):
+        self.st("track=lite")
+        self.assertEqual(self.st("phase=specified").returncode, 0)
+        self.assertEqual(self.st("phase=building").returncode, 2)
+
+    def test_approval_needs_approved_spec_and_a_maintainer(self):
+        self.walk_to_specified()
+        (self.work / "20-spec.md").write_text("# Spec\nStatus: Draft\n")
+        r = self.st("phase=approved", "approved_by=Test Lead")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("Status: Approved", r.stderr)
+        (self.work / "20-spec.md").write_text("# Spec\nStatus: Approved\n")
+        self.assertIn("approved_by", self.st("phase=approved").stderr)
+        self.assertIn("not a maintainer", self.st("phase=approved", "approved_by=Mallory").stderr)
+        self.assertEqual(self.st("phase=approved", "approved_by=Test Lead").returncode, 0)
+        self.assertEqual(self.phase(), "approved")
+
+    def test_passed_needs_a_pass_gate(self):
+        state = json.loads((self.work / "state.json").read_text())
+        state["phase"] = "reviewed"
+        (self.work / "state.json").write_text(json.dumps(state))
+        (self.work / "50-gate.md").write_text("# Gate: x\n\n**Verdict: BLOCK** · mode enforce\n")
+        self.assertEqual(self.st("phase=passed").returncode, 2)
+        (self.work / "50-gate.md").write_text("# Gate: x\n\n**Verdict: PASS** · mode enforce\n")
+        self.assertEqual(self.st("phase=passed").returncode, 0)
+
+    def test_force_needs_a_maintainer_and_is_recorded(self):
+        self.assertEqual(self.st("phase=built", "--force").returncode, 2)
+        self.assertEqual(self.st("phase=built", "--force", "forced_by=Mallory").returncode, 2)
+        self.assertEqual(self.st("phase=built", "--force", "forced_by=Test Lead").returncode, 0)
+        hist = json.loads((self.work / "state.json").read_text())["history"]
+        self.assertTrue(any(h.get("by") == "Test Lead" and "skips" in h.get("forced", "") for h in hist))
+        self.assertEqual(hist[-1]["to"], "built")
+
+    def test_enforcement_can_be_turned_off(self):
+        set_cfg(self.repo, workflow__enforce_transitions=False)
+        self.assertEqual(self.st("phase=passed").returncode, 0)
+
+    def test_non_phase_keys_are_never_refused(self):
+        self.assertEqual(self.st("review_round=3", "ticket=ABC-1").returncode, 0)
+
+
 FAKE_CLAUDE = r"""#!/usr/bin/env python3
 # Stand-in for `claude -p`: the review session writes a passing R1, then prints a JSON result.
 import json, os, pathlib, subprocess, sys

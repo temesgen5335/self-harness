@@ -65,6 +65,9 @@ BASE = {
         "dirty_tree": BLOCK,             # block | warn
         "waivers": {"approvers": "team", "require_security_ack": True},
     },
+    # wf-state.py refuses phase changes that skip the workflow or lack their proof (spec approval by a
+    # maintainer, a PASS gate, a validation result). false = any phase may be set, as before.
+    "workflow": {"enforce_transitions": True},
     "review": {
         "lenses": ["correctness", "security", "scale", "operability", "design", "experience"],
         "adversary": True,

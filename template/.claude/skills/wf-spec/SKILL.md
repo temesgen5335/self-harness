@@ -32,7 +32,8 @@ If the work outgrows lite (the planner's `reasons`), switch: `wf-state.py <slug>
 
 ## Approval
 Only when a maintainer (lead or collaborator in harness.json `team`) explicitly approves in chat: set `Status: Approved`, add a line to the spec change log
-with the date, and set `phase=approved`. Never self-approve.
+with the date, and run `wf-state.py <slug> set phase=approved approved_by="<their name or email>"`.
+Never self-approve: `wf-state.py` refuses `approved` without `Status: Approved` and a maintainer in `approved_by`.
 
 ## Finish with
 TL;DR (approach, key trade-offs, decisions needed) and: "Next: approve, then `/wf-build <slug>` in a build session."
