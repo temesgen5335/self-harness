@@ -542,6 +542,18 @@ class TestWorkflowState(Base):
         self.assertTrue(any(h.get("by") == "Test Lead" and "skips" in h.get("forced", "") for h in hist))
         self.assertEqual(hist[-1]["to"], "built")
 
+    def test_validated_needs_evidence_when_required(self):
+        state = json.loads((self.work / "state.json").read_text())
+        state["phase"] = "passed"
+        (self.work / "state.json").write_text(json.dumps(state))
+        set_cfg(self.repo, validation__evidence_required=True)
+        r = self.st("phase=validated", "validation=go")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("evidence", r.stderr)
+        (self.work / "evidence").mkdir()
+        (self.work / "evidence/TC-1-orders.png").write_bytes(b"png")
+        self.assertEqual(self.st("phase=validated", "validation=go").returncode, 0)
+
     def test_enforcement_can_be_turned_off(self):
         set_cfg(self.repo, workflow__enforce_transitions=False)
         self.assertEqual(self.st("phase=passed").returncode, 0)

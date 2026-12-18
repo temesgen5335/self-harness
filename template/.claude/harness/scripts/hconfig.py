@@ -41,7 +41,10 @@ BASE = {
     "docs": {"adr_dir": "", "changelog": "", "pr_template": ".github/pull_request_template.md"},
     # /wf-validate: where evidence goes is the work dir; a frozen task set is re-run for LLM/RAG changes.
     # required: /wf-pr asks for a recorded /wf-validate result (go / go with accepted risk) first.
-    "validation": {"frozen_task_set": "", "required": False},
+    # verify_skill: the project skill that launches and drives the real app (/wf-verify-setup writes it).
+    # evidence_required: wf-state.py refuses `validated` until .work/<slug>/evidence/ holds captured evidence.
+    "validation": {"frozen_task_set": "", "required": False,
+                   "verify_skill": ".claude/skills/verify-app", "evidence_required": False},
     "git": {
         "guard": "enforce",              # enforce | warn | off
         "on_unparseable": BLOCK,         # what to do with a command the guard cannot parse

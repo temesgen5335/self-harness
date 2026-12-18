@@ -22,6 +22,9 @@ You record only what you observed in this session or what a person reports to yo
 
 ## Run
 3. Run the `claude` cases; record the command, the actual result and the evidence (output excerpt, file path).
+   If the verify skill exists (`hconfig.py validation.verify_skill`), drive the running app with it for every case
+   it can reach, using its feature map, and save screenshots, transcripts or responses under `.work/<slug>/evidence/`.
+   If it does not exist and a case needs the running app, suggest `/wf-verify-setup`.
 4. LLM/RAG behaviour changed and `validation.frozen_task_set` exists: run the project's eval command against
    it (ask which, if none is documented), compare with the last recorded result, and record both.
 5. List the `manual` cases for the maintainer as a checklist and STOP until they report results. Record what
