@@ -81,6 +81,9 @@ BASE = {
     # wf-state.py refuses phase changes that skip the workflow or lack their proof (spec approval by a
     # maintainer, a PASS gate, a validation result). false = any phase may be set, as before.
     "workflow": {"enforce_transitions": True},
+    # The lesson table (/wf-correct): each correction paired with the file that enforces it.
+    # unenforced: what the gate does with prose-only rows or a missing enforcer file: off | warn | block.
+    "lessons": {"file": ".claude/harness/LESSONS.md", "unenforced": "warn"},
     "review": {
         "lenses": ["correctness", "security", "scale", "operability", "design", "experience"],
         "adversary": True,

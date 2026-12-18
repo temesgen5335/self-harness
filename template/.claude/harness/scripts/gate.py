@@ -21,6 +21,14 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from hconfig import ConfigError, is_team_member, load, required_checks, team_members  # noqa: E402
 
 
+def lessons_report(root: pathlib.Path, cfg: dict) -> dict:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("wf_lessons", pathlib.Path(__file__).with_name("wf-lessons.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)  # type: ignore[union-attr]
+    return mod.report(root, cfg)
+
+
 def review_plan(root: pathlib.Path, cfg: dict, slug: str) -> dict:
     """The track-aware lens plan from wf-track.py (a hyphenated script, so loaded by path)."""
     import importlib.util
@@ -241,6 +249,15 @@ def main() -> int:
                 (blocks if sc["mode"] == "block" else warnings).append(msg)
         else:
             warnings.append("diff scan skipped: no base commit in the review or state.json")
+
+    # Lessons whose rule nothing enforces yet (lessons.unenforced).
+    lmode = cfg.get("lessons", {}).get("unenforced", "off")
+    if lmode != "off":
+        lr = lessons_report(root, cfg)
+        weak = lr["unenforced"] + lr["missing_enforcer"]
+        if weak:
+            (blocks if lmode == "block" else warnings).append(
+                f"lessons without a working enforcer in {lr['file']}: {', '.join(weak)} — run /wf-correct")
 
     findings = data.get("findings", [])
     if not isinstance(findings, list):

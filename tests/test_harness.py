@@ -550,6 +550,56 @@ class TestWorkflowState(Base):
         self.assertEqual(self.st("review_round=3", "ticket=ABC-1").returncode, 0)
 
 
+class TestLessons(Base):
+    TABLE = ("# Lessons\n\n| ID | Mistake it prevents | Enforced by | Proof |\n|---|---|---|---|\n"
+             "| L-1 | timers patch render order | `lint/no-timers.js:4` | npm run lint on abc123 fails |\n"
+             "| L-2 | useEffect in product code | prose | |\n"
+             "| L-3 | raw SQL strings | checks/no-raw-sql.sh | |\n")
+
+    def setUp(self):
+        super().setUp()
+        self.repo = make_repo(self.tmp)
+        (self.repo / "lint").mkdir()
+        (self.repo / "lint/no-timers.js").write_text("module.exports = {}\n")
+        (self.repo / ".claude/harness/LESSONS.md").write_text(self.TABLE)
+
+    def lessons(self):
+        r = run(["python3", ".claude/harness/scripts/wf-lessons.py", "--json"], self.repo, check=False)
+        return r.returncode, json.loads(r.stdout)
+
+    def test_report_separates_enforced_prose_and_missing(self):
+        code, rep = self.lessons()
+        self.assertEqual(code, 1)
+        self.assertEqual(rep["rules"], 3)
+        self.assertEqual(rep["unenforced"], ["L-2"])
+        self.assertEqual(rep["missing_enforcer"], ["L-3 (checks/no-raw-sql.sh)"])
+        self.assertEqual(rep["unproven"], [])
+
+    def test_template_table_is_empty_and_clean(self):
+        repo = make_repo(self.tmp, "fresh")
+        r = run(["python3", ".claude/harness/scripts/wf-lessons.py", "--json"], repo, check=False)
+        self.assertEqual((r.returncode, json.loads(r.stdout)["rules"]), (0, 0))
+
+    def test_banner_and_gate_report_unenforced_rules(self):
+        r = run([".claude/hooks/session-context.sh"], self.repo, check=False)
+        self.assertIn("lessons: 3 rule(s), not enforced: L-2, L-3", r.stdout)
+        set_cfg(self.repo, commands__test="pytest", lessons__unenforced="block")
+        commit_all(self.repo)
+        head = run(["git", "rev-parse", "HEAD"], self.repo).stdout.strip()
+        rdir = self.repo / ".work/x/40-reviews"
+        rdir.mkdir(parents=True)
+        lenses = json.loads(run(["python3", ".claude/harness/scripts/hconfig.py", "review.lenses"], self.repo).stdout)
+        (rdir / "R1.findings.json").write_text(json.dumps({"round": 1, "head": head, "checks": {"test": "pass"},
+                                                           "lenses_run": lenses, "adversary_run": True, "findings": []}))
+        g = run(["python3", ".claude/harness/scripts/gate.py", "x", "--no-write"], self.repo, check=False)
+        self.assertEqual(g.returncode, 1, g.stdout)
+        self.assertIn("lessons without a working enforcer", g.stdout)
+
+    def test_forced_reinstall_keeps_the_lesson_table(self):
+        run(["bash", str(HARNESS / "install.sh"), str(self.repo), "--force"], self.repo)
+        self.assertEqual((self.repo / ".claude/harness/LESSONS.md").read_text(), self.TABLE)
+
+
 FAKE_CLAUDE = r"""#!/usr/bin/env python3
 # Stand-in for `claude -p`: the review session writes a passing R1, then prints a JSON result.
 import json, os, pathlib, subprocess, sys

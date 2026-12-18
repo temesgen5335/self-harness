@@ -44,6 +44,16 @@ for sp in (root / wd).glob("*/state.json"):
     break
 else:
     print("[harness] no work item on this branch. Start one with: .claude/harness/scripts/wf-new.sh <slug> \"<brief>\"")
+try:  # the lesson table: corrections that nothing enforces yet
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("wf_lessons", root / ".claude/harness/scripts/wf-lessons.py")
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    lr = mod.report(root, cfg)
+    weak = lr["unenforced"] + lr["missing_enforcer"]
+    if lr["rules"]:
+        print(f"[harness] lessons: {lr['rules']} rule(s)" + (f", not enforced: {', '.join(weak)} (/wf-correct)" if weak else ", all enforced"))
+except Exception:
+    pass
 PY
 # Machine line: load, free memory, sessions, running project services. Also records activity for wf-res.py reap.
 python3 "$root/.claude/harness/scripts/wf-res.py" banner --touch 2>/dev/null || true
