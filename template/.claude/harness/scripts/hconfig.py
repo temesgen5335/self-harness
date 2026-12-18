@@ -64,6 +64,19 @@ BASE = {
         "stale_review": BLOCK,           # block | warn
         "dirty_tree": BLOCK,             # block | warn
         "waivers": {"approvers": "team", "require_security_ack": True},
+        # Lines the change ADDS that patch over a problem instead of fixing it: workaround comments, lint/type
+        # suppressions, skipped tests. Agents copy these; the gate lists them so the root cause gets fixed.
+        # mode: off | warn | block. patterns are case-insensitive regexes; exclude are path globs.
+        "diff_scan": {
+            "mode": "warn",
+            "patterns": [r"\b(hack|kludge|workaround|work around|temporary fix|xxx)\b",
+                         r"eslint-disable", r"@ts-(ignore|expect-error|nocheck)", r"#\s*type:\s*ignore",
+                         r"#\s*noqa\b", r"//\s*nolint", r"pragma: no cover",
+                         r"\b(it|describe|test)\.skip\(|\bx(it|describe)\(|@pytest\.mark\.skip|@unittest\.skip",
+                         r"setTimeout\([^)]*,\s*0\s*\)"],
+            "exclude": ["**/*.md", "**/CHANGELOG*"],
+            "max_listed": 20,
+        },
     },
     # wf-state.py refuses phase changes that skip the workflow or lack their proof (spec approval by a
     # maintainer, a PASS gate, a validation result). false = any phase may be set, as before.

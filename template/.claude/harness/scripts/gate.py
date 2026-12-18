@@ -129,6 +129,27 @@ def waiver_for(f: dict, fp: str, waivers: list[dict], cfg: dict, notes: list[str
     return None
 
 
+def diff_scan(base: str, work_dir: str, sc: dict) -> list[str]:
+    """Added lines in base..HEAD that match a workaround/suppression pattern, as 'path:line: text'."""
+    pats = [re.compile(x, re.I) for x in sc.get("patterns", [])]
+    if not pats:
+        return []
+    out = git("diff", "-U0", "--no-color", f"{base}..HEAD", "--", ".", f":(exclude){work_dir}", check=False)
+    hits, path, line = [], "", 0
+    for raw in out.splitlines():
+        if raw.startswith("+++ "):
+            path = raw[6:] if raw.startswith("+++ b/") else ""
+        elif raw.startswith("@@"):
+            m = re.search(r"\+(\d+)", raw)
+            line = int(m.group(1)) if m else 0
+        elif raw.startswith("+") and path:
+            if not any(fnmatch.fnmatch(path, g) or fnmatch.fnmatch("/" + path, g) for g in sc.get("exclude", [])) \
+                    and any(x.search(raw[1:]) for x in pats):
+                hits.append(f"{path}:{line}: {raw[1:].strip()[:120]}")
+            line += 1
+    return hits
+
+
 def main() -> int:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     flags = {a for a in sys.argv[1:] if a.startswith("--")}
@@ -206,6 +227,21 @@ def main() -> int:
             if missing:
                 blocks.append(f"review incomplete — lenses not run: {', '.join(missing)}")
 
+    # Workarounds and suppressions the change adds (gate.diff_scan).
+    scan_hits: list[str] = []
+    sc = g.get("diff_scan", {})
+    if sc.get("mode", "off") != "off" and files:
+        state_p = work / "state.json"
+        base = str(data.get("base") or (json.loads(state_p.read_text()).get("base", "") if state_p.exists() else ""))
+        if is_commit(base):
+            scan_hits = diff_scan(base, work_dir, sc)
+            if scan_hits:
+                msg = (f"{len(scan_hits)} added line(s) patch over a problem (workaround, suppression, skipped test) — "
+                       "fix the root cause or ask a maintainer to accept it; see 'Workaround scan'")
+                (blocks if sc["mode"] == "block" else warnings).append(msg)
+        else:
+            warnings.append("diff scan skipped: no base commit in the review or state.json")
+
     findings = data.get("findings", [])
     if not isinstance(findings, list):
         blocks.append("'findings' must be a list")
@@ -268,6 +304,10 @@ def main() -> int:
     if verdict == "ESCALATE":
         out += ["## Escalation", "Max review rounds reached. Likely a design problem, not a bug list:",
                 "revisit the spec with a maintainer before another fix round.", ""]
+    if scan_hits:
+        cap = int(sc.get("max_listed", 20))
+        out += ["## Workaround scan", *[f"- `{h}`" for h in scan_hits[:cap]],
+                *([f"- … {len(scan_hits) - cap} more"] if len(scan_hits) > cap else []), ""]
     if rows:
         out += ["## Open findings", "Waive by fingerprint (see /wf-gate).", "",
                 "| ID | Fingerprint | Class | Evidence | Exposure | Limit | Verdict | Title |",

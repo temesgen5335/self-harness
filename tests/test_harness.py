@@ -234,6 +234,40 @@ class TestGate(Base):
         self.review()
         self.assertEqual(self.gate()[0], 0)
 
+    def change(self, text, name="src/app.ts"):
+        base = self.head
+        (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / name).write_text(text)
+        commit_all(self.repo, "feat: change")
+        self.head = run(["git", "rev-parse", "HEAD"], self.repo).stdout.strip()
+        self.review(base=base)
+
+    def test_diff_scan_lists_added_workarounds_and_warns(self):
+        self.change("ok()\n// HACK: retry until the list renders\nsetTimeout(render, 0)\n// eslint-disable-next-line\n")
+        code, out = self.gate()
+        self.assertEqual(code, 0, out)
+        self.assertIn("3 added line(s) patch over a problem", out)
+        self.assertIn("src/app.ts:2: // HACK", out)
+        self.assertIn("src/app.ts:3: setTimeout(render, 0)", out)
+
+    def test_diff_scan_block_mode_blocks_and_ignores_clean_and_excluded_changes(self):
+        set_cfg(self.repo, gate__diff_scan__mode="block")
+        commit_all(self.repo, "chore: cfg")
+        self.head = run(["git", "rev-parse", "HEAD"], self.repo).stdout.strip()
+        self.change("// the hack is documented here\n", name="docs/notes.md")
+        self.assertEqual(self.gate()[0], 0)
+        self.change("def f():\n    return 1  # type: ignore\n", name="app/f.py")
+        code, out = self.gate()
+        self.assertEqual(code, 1, out)
+        self.assertIn("app/f.py:2:", out)
+
+    def test_diff_scan_off(self):
+        set_cfg(self.repo, gate__diff_scan__mode="off")
+        commit_all(self.repo, "chore: cfg")
+        self.head = run(["git", "rev-parse", "HEAD"], self.repo).stdout.strip()
+        self.change("// workaround\n")
+        self.assertNotIn("patch over a problem", self.gate()[1])
+
     def test_failed_check_blocks(self):
         self.review(checks={"test": "fail"})
         code, out = self.gate()

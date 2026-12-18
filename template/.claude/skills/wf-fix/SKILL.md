@@ -14,6 +14,7 @@ Branch: !`git branch --show-current`
 3. For each finding you fix:
    - Write the regression test from the finding; run it; confirm it FAILS on current code.
    - Fix at the root cause, not the symptom. Run the test again plus all configured checks.
+   - Lines in the gate's `Workaround scan` are fixed the same way: remove the workaround, do not reword its comment.
 4. If you believe a finding is wrong: do not change code. Mark it `disputed` with concrete evidence.
 5. If a fix needs a design change: write a Spec Change Request in the build log and stop for a maintainer.
 6. If only a human can accept the risk: mark `deferred — needs waiver` with the trade-off; never write waivers yourself.

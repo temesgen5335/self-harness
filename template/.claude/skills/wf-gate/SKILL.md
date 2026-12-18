@@ -12,6 +12,8 @@ Report: verdict, gate mode and profile, aggregate exposure vs limits, warnings, 
 of actions that would pass (fix X, add evidence for Y, re-review because stale, missing check or lens).
 The script is the authority; never override or reinterpret its verdict. `gate.mode` = advisory means the verdict
 is reported but does not stop the work; say so plainly.
+A `Workaround scan` section lists added workarounds, suppressions and skipped tests (`gate.diff_scan`):
+for each, name the root-cause fix; if one keeps coming back, suggest `/wf-correct` to make it a check.
 
 ## Waivers
 Only on an explicit instruction in this chat from a maintainer (lead or collaborator in `harness.json` `team`).
