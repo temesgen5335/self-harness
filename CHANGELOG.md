@@ -46,8 +46,10 @@ versions follow [Semantic Versioning](https://semver.org/). Nothing has been tag
 ### Changed
 - `wf-state.py` refuses phase changes that skip the workflow or lack their proof: `approved` needs `Status: Approved`
   and a maintainer in `approved_by`, `passed` a PASS gate, `validated` a go result. `--force forced_by=<maintainer>`
-  overrides and is recorded in the state's history; `workflow.enforce_transitions: false` turns it off.
-- `RULES.md` and the AGENTS.md block no longer restate what code enforces (lite-track mechanics, commit format).
+  overrides and is recorded in the state's history; `workflow.enforce_transitions: false` turns it off. This is a
+  tripwire against skipped steps, not proof of approval: the agent supplies `approved_by` itself.
+- `RULES.md` and the AGENTS.md block no longer restate what code enforces (lite-track mechanics, commit format);
+  root-cause, `/wf-correct` and runtime-proof pointers take their place. Size is about the same.
 - `/wf-handoff` tells you to close the old session after a continue handoff; an idle session still holds memory.
 - `wf-loop.sh` warns before each round when memory is low (`wf-res.py preflight`).
 - A preset's command that the repo cannot run (missing script, make target or package.json script) is replaced

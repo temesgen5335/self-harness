@@ -12,7 +12,6 @@ publish -> `/wf-pr` drafts the PR (maintainer pushes, opens, merges) -> `/wf-val
            project validates releases -> release-please PR -> `/wf-release` go/no-go -> maintainer merges
 
 Never do two phases in one session. The only memory between sessions is `.work/<slug>/`.
-`wf-state.py` refuses phase changes that skip a step or lack their proof; `--force` is a maintainer's call.
 
 ## Git
 - Default: draft only. Do not stage, commit, push, open PRs, merge, tag or release unless a maintainer

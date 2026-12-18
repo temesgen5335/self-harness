@@ -120,11 +120,11 @@ command output only, and evals built but never run.
 
 | ID | Change | Acceptance |
 |---|---|---|
-| N1 | `wf-state.py` transition table and proofs (spec approval by a maintainer, PASS gate, validation result); `--force` recorded; `workflow.enforce_transitions` | test |
+| N1 | `wf-state.py` transition table and proofs (spec approval by a maintainer, PASS gate in enforce mode, validation result); `--force` recorded; `workflow.enforce_transitions`. A tripwire, not authentication: the agent supplies `approved_by` | test |
 | N2 | `gate.diff_scan`: added workarounds, suppressions and skipped tests listed in `50-gate.md`; warn / block / off | test |
 | N3 | `/wf-correct`, `LESSONS.md`, `wf-lessons.py`; gate and banner report unenforced rows (`lessons.unenforced`); reinstall keeps the table | test; manual (skill) |
 | N4 | `/wf-verify-setup` (verify skill + feature map), `/wf-validate` and adversary use it, `validation.evidence_required` | test (evidence check); manual (skill, not yet run on a real app) |
-| N5 | /no-prose pass on `RULES.md` and the AGENTS.md block: restated mechanisms removed; three judgment pointers added | test (suite) |
+| N5 | Trim of `RULES.md` and the AGENTS.md block: restated mechanisms removed, three judgment pointers added (size about the same). Not a full /no-prose pass: that needs N6 | test (suite) |
 | N6 | Not built: ablation of `RULES.md` / `RUBRIC.md` (full vs trimmed vs minimal) with the `evals/` rig. Needs G1/G2 run first, which costs real tokens | — |
 | N7 | Not built: an Edit/Write hook that keeps interactive `/wf-review` sessions out of source (only headless `wf-loop.sh` scopes writes today) | — |
 
