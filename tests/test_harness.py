@@ -748,6 +748,27 @@ class TestEvals(Base):
             r = mod.review(repo, "x", None)
         self.assertEqual((r["exit"], r["wrote_round"]), ("timeout", False))
 
+    def test_resume_reviews_only_the_missing_runs(self):
+        bindir = self.tmp / "bin"; bindir.mkdir(exist_ok=True)
+        calls = self.tmp / "calls"
+        (bindir / "claude").write_text(FAKE_REVIEWER.replace(
+            'print(json.dumps(', f'open({str(calls)!r}, "a").write(slug + "\\n")\nprint(json.dumps('))
+        (bindir / "claude").chmod(0o755)
+        env = {**ENV, "PATH": f"{bindir}:{ENV['PATH']}", "FAKE_TITLE": "SQL injection in find_user",
+               "FAKE_FILE": "app/users.py"}
+        keep, out = self.tmp / "runs", self.tmp / "results"
+        args = ["python3", "-I", str(self.RUNNER), "--case", "sql-injection", "--runs", "3",
+                "--resume", str(keep), "--out", str(out)]
+        r = run(args[:6] + ["1"] + args[7:], self.tmp, check=False, env=env)  # first: one run only
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        (keep / "sql-injection-2").mkdir()  # an interrupted run: folder, no review
+        shutil.rmtree(out)
+        r = run(args, self.tmp, check=False, env=env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(calls.read_text().split(), ["sql-injection", "sql-injection-2", "sql-injection-3"])
+        s = json.loads(next(out.glob("*.json")).read_text())["cases"][0]["summary"]
+        self.assertEqual((s["runs"], s["reused"], s["caught"], s["blocked"]), (3, 1, 3, 3))
+
     def test_keyword_on_the_wrong_file_is_not_a_catch(self):
         s = self.evaluate("SQL injection risk", "app/db.py")
         self.assertEqual(s["caught"], 0)

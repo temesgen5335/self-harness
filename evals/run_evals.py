@@ -2,6 +2,7 @@
 """Measure the review: does a headless /wf-review catch seeded defects, and how stable is it?
 
 Usage: python3 -I evals/run_evals.py [--case NAME ...] [--runs N] [--model MODEL] [--dry-run] [--keep] [--out DIR]
+                                     [--resume DIR]
 
 Each case in evals/cases/ is the shared fixture app plus one change (evals/cases/<name>/change/) that seeds
 one known defect (case.json "defect"), or none for a control. Per run the script builds a throwaway repo,
@@ -16,6 +17,9 @@ spread of the matched finding's exposure. Results go to evals/results/<utc time>
 
 Every run is a real headless review with every lens and the adversary, so it costs real tokens.
 --dry-run builds each fixture and runs its tests without calling claude.
+--resume DIR keeps the repos in DIR (created if missing) and reuses every run there that already wrote a review:
+it is re-scored and re-gated, not reviewed again (its time and usage are not known, so they are left empty).
+A run folder without a review is rebuilt. Use it to finish an interrupted run: only the missing reviews run.
 """
 from __future__ import annotations
 
@@ -114,12 +118,20 @@ def review(repo: pathlib.Path, name: str, model: str | None) -> dict:
         out = json.loads(stdout)
     except ValueError:
         out = {}
+    return {"exit": code, "minutes": round((time.time() - t0) / 60, 1), "cost_usd": out.get("total_cost_usd"),
+            "turns": out.get("num_turns"), **collect(repo, name)}
+
+
+def reviewed(repo: pathlib.Path) -> bool:
+    return any((repo / ".work" / repo.name / "40-reviews").glob("R*.findings.json"))
+
+
+def collect(repo: pathlib.Path, name: str) -> dict:
+    """The latest review round in `repo` and the gate's verdict on it."""
     rounds = sorted((repo / ".work" / name / "40-reviews").glob("R*.findings.json"))
     data = json.loads(rounds[-1].read_text()) if rounds else None
     gate = run(["python3", ".claude/harness/scripts/gate.py", name, "--no-write"], repo, check=False)
-    return {"exit": code, "minutes": round((time.time() - t0) / 60, 1), "cost_usd": out.get("total_cost_usd"),
-            "turns": out.get("num_turns"), "wrote_round": data is not None,
-            "findings": (data or {}).get("findings", []), "gate_exit": gate.returncode}
+    return {"wrote_round": data is not None, "findings": (data or {}).get("findings", []), "gate_exit": gate.returncode}
 
 
 def summarise(name: str, case: dict, runs: list) -> dict:
@@ -131,7 +143,8 @@ def summarise(name: str, case: dict, runs: list) -> dict:
          "blocked": verdicts.count("block"), "gate_errors": verdicts.count("error"),
          "verdict_agreement": max(verdicts.count("pass"), verdicts.count("block")) / n,
          "findings_per_run": [len(r["findings"]) for r in runs],
-         "cost_usd": round(sum(r["cost_usd"] or 0 for r in runs), 2)}
+         "cost_usd": round(sum(r["cost_usd"] or 0 for r in runs), 2),
+         "reused": sum(r["exit"] == "reused" for r in runs)}
     if s["seeded"]:
         exps = [r["score"]["exposure"] for r in runs if r["score"]["exposure"] is not None]
         s.update({"caught": sum(bool(r["score"]["caught"]) for r in runs),
@@ -148,12 +161,19 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--keep", action="store_true", help="keep the throwaway repos and print where")
     ap.add_argument("--out", type=pathlib.Path, default=EVALS / "results", help="results directory")
+    ap.add_argument("--resume", type=pathlib.Path, metavar="DIR",
+                    help="keep repos in DIR and reuse runs there that already wrote a review")
     a = ap.parse_args()
     names = a.case or sorted(p.name for p in (EVALS / "cases").iterdir() if (p / "case.json").exists())
     if not a.dry_run and shutil.which("claude") is None:
         print("claude CLI not found", file=sys.stderr)
         return 3
-    tmp = pathlib.Path(tempfile.mkdtemp(prefix="harness-evals-"))
+    if a.resume:
+        tmp = a.resume.expanduser().resolve()
+        tmp.mkdir(parents=True, exist_ok=True)
+        a.keep = True
+    else:
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="harness-evals-"))
     env_ok = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     results, problems = [], []
     try:
@@ -161,7 +181,17 @@ def main() -> int:
             case = json.loads((EVALS / "cases" / name / "case.json").read_text())
             runs = []
             for i in range(1 if a.dry_run else a.runs):
-                repo = build(name, case, tmp / (name if i == 0 else f"{name}-{i + 1}"))
+                path = tmp / (name if i == 0 else f"{name}-{i + 1}")
+                if a.resume and not a.dry_run and reviewed(path):
+                    print(f"..   {name} run {i + 1}/{a.runs} (reused)", flush=True)
+                    r = {"exit": "reused", "minutes": None, "cost_usd": None, "turns": None,
+                         **collect(path, path.name)}
+                    r["score"] = score(case, r["findings"])
+                    runs.append(r)
+                    continue
+                if path.exists():
+                    shutil.rmtree(path)  # a run interrupted before its review: rebuild it
+                repo = build(name, case, path)
                 if a.dry_run:
                     t = run(TEST_CMD.split(), repo, check=False, env=env_ok)
                     seeded = case["defect"] and case["defect"]["file"]

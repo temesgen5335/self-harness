@@ -30,6 +30,8 @@ python3 -I evals/run_evals.py --dry-run                  # free: builds every fi
 python3 -I evals/run_evals.py --case sql-injection        # one real review
 python3 -I evals/run_evals.py --runs 3                    # all cases three times (G2 consistency)
 python3 -I evals/run_evals.py --model <model> --keep      # pin the model; keep the repos to read the reviews
+python3 -I evals/run_evals.py --runs 3 --resume ~/harness-eval-runs/g2   # keep repos there; an interrupted run
+                                                        # picks up where it stopped (only missing reviews run)
 ```
 
 Each run is a full review (every lens and the adversary) in a throwaway repo, so it costs real tokens; the
