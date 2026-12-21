@@ -2,9 +2,15 @@
 
 Does a headless `/wf-review` catch known defects, and does it give the same answer twice?
 
-**Status: first run committed (2026-12-18, one run per case, CLI default model):** 5/5 seeded defects caught and
-blocked, `clean-control` passed with no findings, $21.62 in total. One run is not a consistency measure: G2
-(`--runs 3`) is still to do. Results: `results/20261218T162110Z.json`, `results/20261218T164357Z.json`.
+**Status: G1 and G2 run (CLI default model).** G1 (2026-12-18, one run per case): 5/5 seeded defects caught and
+blocked, `clean-control` passed with no findings. G2 (`--runs 3`, finished 2026-12-21 with `--resume`): every
+seeded defect caught and blocked in 3/3 runs, verdict agreement 100% for every case, `clean-control` passed 3/3
+(one run filed a non-blocking finding). Exposure spread across the 3 runs: `missing-ac-test` 5–14%, `race` 15–18%,
+`sql-injection` 30–54%, `swallowed-error` 49–56%, `unbounded-query` 72–86%. The `lens` column scores only the
+highest-exposure matching finding: in `sql-injection` run 1 the security lens did file the injection, but a
+correctness finding on the same line scored higher, so it shows 2/3. `swallowed-error` was filed by security in
+2 of 3 runs. Results: `results/20261218T162110Z.json`, `results/20261218T164357Z.json` (G1),
+`results/20261221T133932Z.json` (G2).
 
 ## Cases
 

@@ -67,8 +67,8 @@ Read the project before changing it. Detection is deterministic; interpretation 
 ## Stage 4: measured quality, then release
 | ID | Change |
 |---|---|
-| G1 | **Built, not yet run** (`evals/run_evals.py`, 5 seeded cases + 1 clean control; scoring unit-tested with a stand-in `claude`). `evals/`: fixture repos with seeded defects (injection, race, missing AC test, unbounded query, swallowed error); headless `/wf-review` catch rate per lens |
-| G2 | **Built, not yet run** (`run_evals.py --runs 3`: catch rate, verdict agreement, exposure range). Gate consistency test: the same diff reviewed 3×; report how much the findings and exposures vary |
+| G1 | **Run 2026-12-18** (5/5 caught and blocked, control passed; `evals/run_evals.py`, 5 seeded cases + 1 clean control; scoring unit-tested with a stand-in `claude`). `evals/`: fixture repos with seeded defects (injection, race, missing AC test, unbounded query, swallowed error); headless `/wf-review` catch rate per lens |
+| G2 | **Run 2026-12-21** (`run_evals.py --runs 3`: 3/3 caught and blocked for every case, 100% verdict agreement, control passed 3/3; exposure spread per case in `evals/README.md`). Gate consistency test: the same diff reviewed 3×; report how much the findings and exposures vary |
 | G3 | **Done** (`.github/workflows/test.yml`). CI for the harness repo (macOS + Ubuntu, Python 3.8 + 3.12) running `tests/` |
 | G4 | One real pilot project run end to end (research plan §3) |
 | G5 | **Release:** create the GitHub repo, push, tag `v0.1.0`, publish the release with its SHA, and update the README install line |
@@ -125,7 +125,7 @@ command output only, and evals built but never run.
 | N3 | `/wf-correct`, `LESSONS.md`, `wf-lessons.py`; gate and banner report unenforced rows (`lessons.unenforced`); reinstall keeps the table | test; manual (skill) |
 | N4 | `/wf-verify-setup` (verify skill + feature map), `/wf-validate` and adversary use it, `validation.evidence_required` | test (evidence check); manual (skill, not yet run on a real app) |
 | N5 | Trim of `RULES.md` and the AGENTS.md block: restated mechanisms removed, three judgment pointers added (size about the same). Not a full /no-prose pass: that needs N6 | test (suite) |
-| N6 | G1 run (2026-12-18): 5/5 caught and blocked, control passed, $21.62; `swallowed-error` was filed by security, not the expected lens. Not built: ablation of `RULES.md` / `RUBRIC.md` (full vs trimmed vs minimal) with the `evals/` rig. Needs G1/G2 run first, which costs real tokens | — |
+| N6 | G1 run (2026-12-18): 5/5 caught and blocked, control passed, $21.62; `swallowed-error` was filed by security, not the expected lens. G2 run (2026-12-21): all cases 3/3, agreement 100%, so the rig is a stable baseline. Not built: ablation of `RULES.md` / `RUBRIC.md` (full vs trimmed vs minimal) with the `evals/` rig; each arm is a full `--runs 3` pass, heavy on usage | — |
 | N8 | Not built (from the automated review): diff scan from `git merge-base origin/<base> HEAD` so upstream merges are not attributed to the change; local `uninstall.sh` keeps `LESSONS.md`, `checks/` and the verify skill unless `--purge-work` | — |
 | N7 | Not built: an Edit/Write hook that keeps interactive `/wf-review` sessions out of source (only headless `wf-loop.sh` scopes writes today) | — |
 
