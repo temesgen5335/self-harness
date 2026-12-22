@@ -24,7 +24,19 @@ versions follow [Semantic Versioning](https://semver.org/). Nothing has been tag
   It has What / Why / How / Testing / Screenshots / Risk and rollback, and a safety checklist.
 - A pull request template for this repository.
 
+- Resource hygiene, so that sessions, tests and services use the machine sparingly on a laptop or a shared VPS.
+  - `resources` in `harness.json`: the project's Compose file, a cap on test workers, when services count as idle,
+    and the memory below which heavy work gets a warning.
+  - `wf-res.py`: `status`, `up` and `down` on one Compose project shared by every worktree, `reap` for idle
+    services (only this project's containers, never while a Claude session works in the project), `retire` for
+    a finished work item (prints the commands, removes nothing) and `preflight`.
+  - The session banner adds a machine line (load, free memory, Claude sessions, running project services).
+  - `RULES.md` and the `AGENTS.md` block ask agents to stop what they start and to respect the test-worker cap.
+  - `/wf-tidy` proposes what to stop or remove and acts only on what a maintainer confirms.
+
 ### Changed
+- `/wf-handoff` tells you to close the old session after a continue handoff; an idle session still holds memory.
+- `wf-loop.sh` warns before each round when memory is low (`wf-res.py preflight`).
 - A preset's command that the repo cannot run (missing script, make target or package.json script) is replaced
   by a detected one, or cleared when none is found. Commands you set yourself are only reported.
 - The installer warns when no test command is left, because the gate then requires no tests.

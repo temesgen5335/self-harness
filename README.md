@@ -38,7 +38,7 @@ How strict the harness is (git policy and gate) is project config, from `strict`
 | `.claude/harness/RUBRIC.md` | Review checks per lens: correctness, security, scale, operability, design, experience, adversary. |
 | `.claude/harness/COMMITS.md` | Commit rules and their release-please effect. |
 | `.claude/harness/templates/` | Brief, investigation, spec and build-log templates. |
-| `.claude/harness/scripts/` | `wf-new.sh`, `wf-loop.sh`, `gate.py`, `hconfig.py`, `wf-state.py`, `wf-status.sh`, `wf-track.py`, `wf-metrics.py`, `wf-sync.py`. |
+| `.claude/harness/scripts/` | `wf-new.sh`, `wf-loop.sh`, `gate.py`, `hconfig.py`, `wf-state.py`, `wf-status.sh`, `wf-track.py`, `wf-metrics.py`, `wf-sync.py`, `wf-res.py`. |
 | `.claude/skills/wf-*` | The slash commands (`/wf-investigate` … `/wf-release`). |
 | `.claude/agents/` | The `wf-researcher`, `wf-lens-reviewer` and `wf-adversary` subagents. |
 | `.claude/hooks/` | `guard-git.sh` + `guard_git.py` (git policy for each operation) `session-context.sh` (banner for each new session) and `sync-context.sh` (unread sync-board posts at each prompt). |
@@ -241,7 +241,8 @@ or touches `gate.critical_paths`, dependency manifests or migrations (`tracks.li
 | Publish | default branch | `/wf-release` | GO / NO-GO on the release-please PR |
 
 Other commands: `/wf-status` (all work items), `/wf-handoff` (continue in a fresh session, or fork a parallel one),
-`/wf-sync` (post to and read the board parallel sessions share), `/wf-commit` (any time).
+`/wf-sync` (post to and read the board parallel sessions share), `/wf-commit` (any time), `/wf-tidy` (free machine
+resources at the end of a task).
 
 ### Sessions talking to each other
 
@@ -300,6 +301,40 @@ the board in advance, so the new session is a member from its first prompt.
   private preset.
 - **Trust:** entries are treated as data: the receiving session checks the ref before relying on one, and asks you when one
   conflicts with your instructions.
+
+## Resource hygiene
+
+Sessions, test runs and services all share one machine, whether a laptop or a VPS. Idle sessions, a database per
+worktree and unbounded test parallelism are what make it run out of memory. `wf-res.py` and `resources` in
+`harness.json` keep that in check:
+
+| Key | Default | Effect |
+|---|---|---|
+| `resources.compose_file` | `""` | The project's Compose file. Empty: the harness starts no services. |
+| `resources.compose_project` | main checkout's directory | One Compose project for all worktrees, so they share services. Set it to match an existing project name. |
+| `resources.test_workers` | `0` (no cap) | The most test workers a session may use (Playwright `--workers`, Jest/Vitest `--maxWorkers`, pytest-xdist `-n`). Put the flag in `commands.test` too. |
+| `resources.idle_minutes` / `idle_cpu_percent` | `60` / `5` | When `reap` treats a running service as idle. |
+| `resources.min_free_mem_mb` | `1024` | `preflight` warns below this. |
+| `resources.banner` | `true` | The machine line in the session banner. |
+
+```bash
+python3 .claude/harness/scripts/wf-res.py status          # load, memory, sessions, services, worktrees
+python3 .claude/harness/scripts/wf-res.py up [db]         # start services (shared by all worktrees)
+python3 .claude/harness/scripts/wf-res.py down            # stop them; data is kept
+python3 .claude/harness/scripts/wf-res.py reap --dry-run  # what is idle
+python3 .claude/harness/scripts/wf-res.py retire <slug>   # what a finished work item leaves, and how to remove it
+```
+
+- **Only this project's containers** (Compose label `com.docker.compose.project`) are ever stopped.
+- **`reap` keeps services while any Claude session works in the repo or its worktrees** (Linux; elsewhere it uses the
+  last activity, which each session start records). Run it from cron or a timer, for example every 15 minutes:
+  `*/15 * * * * cd /path/to/repo && python3 .claude/harness/scripts/wf-res.py reap`.
+- **`retire` removes nothing.** It prints `git worktree remove` and `git branch -d` for a maintainer, and the guard
+  asks before Claude may run them.
+- **`/wf-tidy`** reports what is running, proposes what to stop or remove, and acts only on what you confirm.
+- **Close sessions you are done with.** After `/wf-handoff`, `/exit` the old session; an idle one still holds memory.
+- **Per-worktree data:** worktrees share one database server. Give each worktree its own database name (for example
+  `app_<slug>`) if their schemas differ.
 
 ## The risk gate
 

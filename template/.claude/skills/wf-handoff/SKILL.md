@@ -45,6 +45,8 @@ and without repeating work already verified? If not, add what is missing.
 
 ## 4. Hand over, then STOP
 Print the `launch` command in a code block. Never start the session yourself.
-- continue: "Run it in a new terminal; this session can then be closed."
+- continue: "Run it in a new terminal, then close this session (`/exit`): an idle session still holds memory.
+  To reuse this terminal: `/exit`, then run the command here."
+- Before handing over, stop the dev servers and watchers this session started; leave shared services running.
 - fork: "Run it in a new terminal and keep this one open. Both sessions see each other's board posts at their
   next prompt; post with `/wf-sync`."

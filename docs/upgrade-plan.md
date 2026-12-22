@@ -97,6 +97,19 @@ Read the project before changing it. Detection is deterministic; interpretation 
 | R4 | Local mode creates an excluded `AGENTS.md` for other agents when the repo has none; tracked or personal ones untouched | test |
 | R5 | `sync.dir`: one board shared by separate repos, or with another tool using the same files | test |
 
+## Stage 8: resource hygiene
+Every session, test run and service the workflow starts uses the same machine, whether a laptop or a shared VPS.
+The harness governed context and cost but not memory, CPU or disk: idle sessions, a database per worktree and
+unbounded test parallelism added up.
+
+| ID | Change | Acceptance |
+|---|---|---|
+| M1 | `resources` config (`compose_file`, `compose_project`, `test_workers`, `idle_minutes`, `idle_cpu_percent`, `min_free_mem_mb`, `banner`) | test |
+| M2 | `wf-res.py`: `status`, `up`/`down` on one Compose project shared by all worktrees, `reap` (idle: no Claude session in the project, no recent activity, low CPU; only this project's containers), `retire` (prints the commands, removes nothing), `preflight` | test (stand-in docker) |
+| M3 | Session banner machine line; SessionStart records activity; `wf-loop.sh` runs `preflight` before each round | test |
+| M4 | `RULES.md` resource hygiene, AGENTS.md line, `/wf-tidy`, `/wf-handoff` says to close the old session | test (installed); manual (skills) |
+| M5 | Not built: a machine-wide reaper timer (`bootstrap.sh --with-reaper`), peak memory per session in `metrics.jsonl`, presets with laptop and VPS limits | — |
+
 ## Open questions
 - Local mode: should `wf-new.sh` offer a `--sync` to refresh the harness copy in existing worktrees after an update?
 - Should `strict` also add Claude Code `permissions.deny` rules as a second layer under the hook? (Currently the hook is the only layer, so `ask` works.)
