@@ -1171,12 +1171,14 @@ class TestResources(Base):
     @unittest.skipUnless(pathlib.Path("/proc/self/comm").exists(), "session working directories need /proc")
     def test_a_claude_session_in_a_worktree_keeps_services(self):
         self.age_activity(120)
-        fake = self.tmp / "claude"; shutil.copy(shutil.which("sleep"), fake)
-        p = subprocess.Popen([str(fake), "30"], cwd=self.repo)
+        fake = self.tmp / "claude"   # a script: a copied `sleep` is a multi-call binary on some distros and exits
+        fake.write_text("#!/bin/sh\nread _\n"); fake.chmod(0o755)
+        p = subprocess.Popen([str(fake)], cwd=self.repo, stdin=subprocess.PIPE)
         try:
             r = self.res("reap")
+            self.assertIsNone(p.poll(), "the stand-in claude process exited before reap finished")
         finally:
-            p.kill(); p.wait()
+            p.kill(); p.communicate()
         self.assertIn("kept: 1 Claude session(s) working in this project", r.stdout)
         self.assertEqual(self.stops(), [])
 
@@ -1210,7 +1212,7 @@ class TestResources(Base):
         wt = self.tmp / "proj.worktrees/demo"
         r = self.res("retire", "demo")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn(f'git worktree remove "{wt}"', r.stdout)
+        self.assertIn(f'git worktree remove "{wt.resolve()}"', r.stdout)
         self.assertIn("git branch -d feat/demo", r.stdout)   # nothing committed on it yet, so it counts as merged
         self.assertTrue(wt.exists())
         self.assertEqual(self.stops(), [])
