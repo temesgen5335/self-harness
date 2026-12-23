@@ -49,6 +49,13 @@ sync_local_harness() {
       mkdir -p "$dst/$(dirname "$p")"; rm -rf "${dst:?}/$p"; cp -R "$src/$p" "$dst/$p"
     done
   done < "$src/.claude/harness/local-paths.txt"
+  # Project knowledge written from any worktree must outlive it: link, do not copy, the lesson table, the checks
+  # /wf-correct adds and the verify skill, so every worktree reads and writes the main checkout's copy.
+  mkdir -p "$src/.claude/harness/checks" "$src/.claude/skills/verify-app"
+  for p in .claude/harness/LESSONS.md .claude/harness/checks .claude/skills/verify-app; do
+    [[ -e "$src/$p" ]] || continue
+    mkdir -p "$dst/$(dirname "$p")"; rm -rf "${dst:?}/$p"; ln -s "$(cd "$(dirname "$src/$p")" && pwd -P)/$(basename "$p")" "$dst/$p"
+  done
   # Our untracked AGENTS.md (local mode): copy it in, or refresh a copy that is still ours.
   if [[ -f "$src/AGENTS.md" ]] && grep -q '<!-- harness:begin -->' "$src/AGENTS.md" \
      && grep -q '"agents_md": "local"' "$src/.claude/harness/harness.json" 2>/dev/null \

@@ -41,7 +41,10 @@ BASE = {
     "docs": {"adr_dir": "", "changelog": "", "pr_template": ".github/pull_request_template.md"},
     # /wf-validate: where evidence goes is the work dir; a frozen task set is re-run for LLM/RAG changes.
     # required: /wf-pr asks for a recorded /wf-validate result (go / go with accepted risk) first.
-    "validation": {"frozen_task_set": "", "required": False},
+    # verify_skill: the project skill that launches and drives the real app (/wf-verify-setup writes it).
+    # evidence_required: wf-state.py refuses `validated` until .work/<slug>/evidence/ holds captured evidence.
+    "validation": {"frozen_task_set": "", "required": False,
+                   "verify_skill": ".claude/skills/verify-app", "evidence_required": False},
     "git": {
         "guard": "enforce",              # enforce | warn | off
         "on_unparseable": BLOCK,         # what to do with a command the guard cannot parse
@@ -64,7 +67,26 @@ BASE = {
         "stale_review": BLOCK,           # block | warn
         "dirty_tree": BLOCK,             # block | warn
         "waivers": {"approvers": "team", "require_security_ack": True},
+        # Lines the change ADDS that patch over a problem instead of fixing it: workaround comments, lint/type
+        # suppressions, skipped tests. Agents copy these; the gate lists them so the root cause gets fixed.
+        # mode: off | warn | block. patterns are case-insensitive regexes; exclude are path globs.
+        "diff_scan": {
+            "mode": "warn",
+            "patterns": [r"(#|//|/\*|--)\s*.*\b(hack|kludge|workaround|work around|temporary fix)\b",
+                         r"eslint-disable", r"@ts-(ignore|expect-error|nocheck)", r"#\s*type:\s*ignore",
+                         r"//\s*nolint", r"pragma: no cover",
+                         r"\b(it|describe|test)\.skip\(|\bx(it|describe)\(|@pytest\.mark\.skip\b(?!if)|@unittest\.skip\(",
+                         r"setTimeout\([^)]*,\s*0\s*\)"],
+            "exclude": ["**/*.md", "**/CHANGELOG*", ".claude/**", "**/fixtures/**", "**/__fixtures__/**"],
+            "max_listed": 20,
+        },
     },
+    # wf-state.py refuses phase changes that skip the workflow or lack their proof (spec approval by a
+    # maintainer, a PASS gate, a validation result). false = any phase may be set, as before.
+    "workflow": {"enforce_transitions": True},
+    # The lesson table (/wf-correct): each correction paired with the file that enforces it.
+    # unenforced: what the gate does with prose-only rows or a missing enforcer file: off | warn | block.
+    "lessons": {"file": ".claude/harness/LESSONS.md", "unenforced": "warn"},
     "review": {
         "lenses": ["correctness", "security", "scale", "operability", "design", "experience"],
         "adversary": True,

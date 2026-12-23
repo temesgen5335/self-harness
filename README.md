@@ -95,6 +95,11 @@ Fine-tuning:
 - `gate.mode`: `enforce` / `advisory` / `off`.
 - `gate.checks_required`, `gate.stale_review`, `gate.dirty_tree`, `gate.security_always_blocks`, thresholds and
   `critical_paths`.
+- `gate.diff_scan`: `mode` (`warn` / `block` / `off`), `patterns` (regexes for workarounds, suppressions, skipped
+  tests) and `exclude` (path globs).
+- `workflow.enforce_transitions`: `wf-state.py` refuses phase changes that skip a step or lack their proof.
+- `lessons.unenforced`: `warn` / `block` / `off` for lesson-table rows with no working enforcer.
+- `validation.verify_skill` (where `/wf-verify-setup` writes) and `validation.evidence_required`.
 
 Run `hconfig.py` to see what is in effect. Turning the guard or the gate `off` removes that protection, and the session banner shows it.
 
@@ -213,7 +218,9 @@ curl -fsSL "https://raw.githubusercontent.com/temesgen5335/self-harness/$SHA/boo
 - runs `install.sh`;
 - verifies that the guard stops a commit and that the commit-msg hook is active.
 
-Re-running it updates an existing install (`--force` is added automatically; `harness.json` is kept). Other flags pass through to `install.sh`.
+Re-running it updates an existing install (`--force` is added automatically; `harness.json` and `LESSONS.md` are kept).
+New settings arrive with their defaults from `hconfig.py`, so an updated install is configured without editing
+`harness.json`; `python3 .claude/harness/scripts/hconfig.py` shows the effective values. Other flags pass through to `install.sh`.
 
 ## Daily use
 
@@ -240,7 +247,8 @@ or touches `gate.critical_paths`, dependency manifests or migrations (`tracks.li
 | Validate | any | `/wf-validate rate-limit` | `60-validation.md`: test cases per AC, evidence, defects, go / hold / go with accepted risk |
 | Publish | default branch | `/wf-release` | GO / NO-GO on the release-please PR |
 
-Other commands: `/wf-status` (all work items), `/wf-handoff` (continue in a fresh session, or fork a parallel one),
+Other commands: `/wf-correct` (turn a correction into a check, recorded in `LESSONS.md`), `/wf-verify-setup`
+(a verify skill and feature map so agents can drive the running app for evidence), `/wf-status` (all work items), `/wf-handoff` (continue in a fresh session, or fork a parallel one),
 `/wf-sync` (post to and read the board parallel sessions share), `/wf-commit` (any time), `/wf-tidy` (free machine
 resources at the end of a task).
 

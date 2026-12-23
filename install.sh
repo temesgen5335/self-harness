@@ -22,7 +22,7 @@
 #   --no-release | --with-release     release-please files (default: on in tracked mode, off in local mode)
 #   --no-agents-md                    do not write the harness block into AGENTS.md (local mode: do not create one)
 #   --force                           overwrite harness-owned files (skills, agents, hooks, scripts, rules).
-#                                     Never overwrites harness.json; only flags you pass change it.
+#                                     Never overwrites harness.json or LESSONS.md; only flags you pass change it.
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")" && pwd)/template"
 target="${1:-}"; shift || true
@@ -83,6 +83,7 @@ while IFS= read -r f; do
     release/*|.claude/settings.json|AGENTS.block.md) continue;;
     .githooks/*) [[ $mode == local ]] && continue;;
     .claude/harness/harness.json) [[ -e "$rel" ]] && { echo "  keep  $rel (project config)"; continue; } ;;
+    .claude/harness/LESSONS.md) [[ -e "$rel" ]] && { echo "  keep  $rel (project lessons)"; continue; } ;;
   esac
   copy "$f" "$rel"
 done < <(find "$SRC" -type f ! -path "$SRC/release/*" ! -name '*.pyc' ! -name '.DS_Store' ! -path '*/__pycache__/*')

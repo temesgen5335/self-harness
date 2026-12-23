@@ -2,7 +2,15 @@
 
 Does a headless `/wf-review` catch known defects, and does it give the same answer twice?
 
-**Status: built and unit-tested, not yet run against a model.** No catch rates are claimed until a run is committed to `results/`.
+**Status: G1 and G2 run (CLI default model).** G1 (2026-12-18, one run per case): 5/5 seeded defects caught and
+blocked, `clean-control` passed with no findings. G2 (`--runs 3`, finished 2026-12-21 with `--resume`): every
+seeded defect caught and blocked in 3/3 runs, verdict agreement 100% for every case, `clean-control` passed 3/3
+(one run filed a non-blocking finding). Exposure spread across the 3 runs: `missing-ac-test` 5–14%, `race` 15–18%,
+`sql-injection` 30–54%, `swallowed-error` 49–56%, `unbounded-query` 72–86%. The `lens` column scores only the
+highest-exposure matching finding: in `sql-injection` run 1 the security lens did file the injection, but a
+correctness finding on the same line scored higher, so it shows 2/3. `swallowed-error` was filed by security in
+2 of 3 runs. Results: `results/20261218T162110Z.json`, `results/20261218T164357Z.json` (G1),
+`results/20261221T133932Z.json` (G2).
 
 ## Cases
 
@@ -28,6 +36,8 @@ python3 -I evals/run_evals.py --dry-run                  # free: builds every fi
 python3 -I evals/run_evals.py --case sql-injection        # one real review
 python3 -I evals/run_evals.py --runs 3                    # all cases three times (G2 consistency)
 python3 -I evals/run_evals.py --model <model> --keep      # pin the model; keep the repos to read the reviews
+python3 -I evals/run_evals.py --runs 3 --resume ~/harness-eval-runs/g2   # keep repos there; an interrupted run
+                                                        # picks up where it stopped (only missing reviews run)
 ```
 
 Each run is a full review (every lens and the adversary) in a throwaway repo, so it costs real tokens; the

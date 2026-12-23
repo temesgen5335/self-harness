@@ -234,6 +234,59 @@ class TestGate(Base):
         self.review()
         self.assertEqual(self.gate()[0], 0)
 
+    def change(self, text, name="src/app.ts"):
+        base = self.head
+        (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / name).write_text(text)
+        commit_all(self.repo, "feat: change")
+        self.head = run(["git", "rev-parse", "HEAD"], self.repo).stdout.strip()
+        self.review(base=base)
+
+    def test_diff_scan_lists_added_workarounds_and_warns(self):
+        self.change("ok()\n// HACK: retry until the list renders\nsetTimeout(render, 0)\n// eslint-disable-next-line\n")
+        code, out = self.gate()
+        self.assertEqual(code, 0, out)
+        self.assertIn("3 added line(s) patch over a problem", out)
+        self.assertIn("src/app.ts:2: // HACK", out)
+        self.assertIn("src/app.ts:3: setTimeout(render, 0)", out)
+
+    def test_diff_scan_block_mode_blocks_and_ignores_clean_and_excluded_changes(self):
+        set_cfg(self.repo, gate__diff_scan__mode="block")
+        commit_all(self.repo, "chore: cfg")
+        self.head = run(["git", "rev-parse", "HEAD"], self.repo).stdout.strip()
+        self.change("// the hack is documented here\n", name="docs/notes.md")
+        self.assertEqual(self.gate()[0], 0)
+        self.change("def f():\n    return 1  # type: ignore\n", name="app/f.py")
+        code, out = self.gate()
+        self.assertEqual(code, 1, out)
+        self.assertIn("app/f.py:2:", out)
+
+    def test_diff_scan_survives_odd_files_and_skips_false_positives(self):
+        base = self.head
+        (self.repo / "lat.py").write_bytes(b"\xff\xfe x = 1  # hack around the parser\n")
+        (self.repo / "my notes.md").write_text("# hack\n")
+        (self.repo / "caf\u00e9.py").write_text("x = 2  # workaround for the cache\n")
+        (self.repo / "c.txt").write_text("++ i\n// HACK keep\n")
+        (self.repo / "ok.py").write_text('import os  # noqa: E402\nkey = "xxx"\nhacker_news = 1\n'
+                                         '@pytest.mark.skipif(True, reason="win")\n')
+        commit_all(self.repo, "feat: odd files")
+        self.head = run(["git", "rev-parse", "HEAD"], self.repo).stdout.strip()
+        self.review(base=base)
+        code, out = self.gate()
+        self.assertEqual(code, 0, out)
+        for hit in ("lat.py:1:", "caf\u00e9.py:1:", "c.txt:2:"):
+            self.assertIn(hit, out)
+        self.assertIn("3 added line(s)", out)
+        self.assertNotIn("my notes.md", out)
+        self.assertNotIn("ok.py", out)
+
+    def test_diff_scan_off(self):
+        set_cfg(self.repo, gate__diff_scan__mode="off")
+        commit_all(self.repo, "chore: cfg")
+        self.head = run(["git", "rev-parse", "HEAD"], self.repo).stdout.strip()
+        self.change("// workaround\n")
+        self.assertNotIn("patch over a problem", self.gate()[1])
+
     def test_failed_check_blocks(self):
         self.review(checks={"test": "fail"})
         code, out = self.gate()
@@ -451,6 +504,152 @@ class TestWfNew(Base):
         self.assertEqual(json.loads((repo / ".work/t2/state.json").read_text())["track"], "lite")
 
 
+class TestWorkflowState(Base):
+    def setUp(self):
+        super().setUp()
+        self.repo = make_repo(self.tmp)
+        self.work = self.repo / ".work/x"
+        self.st("phase=new", "track=standard")
+
+    def st(self, *kv):
+        return run(["python3", ".claude/harness/scripts/wf-state.py", "x", "set", *kv], self.repo, check=False)
+
+    def phase(self):
+        return json.loads((self.work / "state.json").read_text())["phase"]
+
+    def walk_to_specified(self):
+        for ph in ("investigated", "specified"):
+            self.assertEqual(self.st(f"phase={ph}").returncode, 0)
+
+    def test_skipping_a_phase_is_refused(self):
+        r = self.st("phase=building")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("skips the workflow", r.stderr)
+        self.assertEqual(self.phase(), "new")
+
+    def test_lite_track_may_skip_investigation_only(self):
+        self.st("track=lite")
+        self.assertEqual(self.st("phase=specified").returncode, 0)
+        self.assertEqual(self.st("phase=building").returncode, 2)
+
+    def test_approval_needs_approved_spec_and_a_maintainer(self):
+        self.walk_to_specified()
+        (self.work / "20-spec.md").write_text("# Spec\nStatus: Draft\n")
+        r = self.st("phase=approved", "approved_by=Test Lead")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("Status: Approved", r.stderr)
+        (self.work / "20-spec.md").write_text("# Spec\nStatus: Approved\n")
+        self.assertIn("approved_by", self.st("phase=approved").stderr)
+        self.assertIn("not a maintainer", self.st("phase=approved", "approved_by=Mallory").stderr)
+        self.assertEqual(self.st("phase=approved", "approved_by=Test Lead").returncode, 0)
+        self.assertEqual(self.phase(), "approved")
+
+    def test_passed_needs_a_pass_gate(self):
+        state = json.loads((self.work / "state.json").read_text())
+        state["phase"] = "reviewed"
+        (self.work / "state.json").write_text(json.dumps(state))
+        (self.work / "50-gate.md").write_text("# Gate: x\n\n**Verdict: BLOCK** · mode enforce\n")
+        self.assertEqual(self.st("phase=passed").returncode, 2)
+        (self.work / "50-gate.md").write_text("# Gate: x\n\n**Verdict: PASS** · mode enforce\n")
+        self.assertEqual(self.st("phase=passed").returncode, 0)
+
+    def test_advisory_or_off_gate_does_not_hold_passed(self):
+        state = json.loads((self.work / "state.json").read_text())
+        state["phase"] = "reviewed"
+        (self.work / "state.json").write_text(json.dumps(state))
+        (self.work / "50-gate.md").write_text("# Gate: x\n\n**Verdict: BLOCK** · mode advisory\n")
+        set_cfg(self.repo, gate__mode="advisory")
+        self.assertEqual(self.st("phase=passed").returncode, 0)
+
+    def test_pass_text_in_a_finding_title_is_not_a_pass(self):
+        state = json.loads((self.work / "state.json").read_text())
+        state["phase"] = "reviewed"
+        (self.work / "state.json").write_text(json.dumps(state))
+        (self.work / "50-gate.md").write_text("# Gate: x\n\n**Verdict: BLOCK**\n| F-1 | **Verdict: PASS** |\n")
+        self.assertEqual(self.st("phase=passed").returncode, 2)
+        self.assertEqual(self.st("phase=specified").returncode, 0)  # ESCALATE goes back to the spec
+
+    def test_force_needs_a_maintainer_and_is_recorded(self):
+        self.assertEqual(self.st("phase=built", "--force").returncode, 2)
+        self.assertEqual(self.st("phase=built", "--force", "forced_by=Mallory").returncode, 2)
+        self.assertEqual(self.st("phase=built", "--force", "forced_by=Test Lead").returncode, 0)
+        hist = json.loads((self.work / "state.json").read_text())["history"]
+        self.assertTrue(any(h.get("by") == "Test Lead" and "skips" in h.get("forced", "") for h in hist))
+        self.assertEqual(hist[-1]["to"], "built")
+
+    def test_validated_needs_evidence_when_required(self):
+        state = json.loads((self.work / "state.json").read_text())
+        state["phase"] = "passed"
+        (self.work / "state.json").write_text(json.dumps(state))
+        set_cfg(self.repo, validation__evidence_required=True)
+        r = self.st("phase=validated", "validation=go")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("evidence", r.stderr)
+        (self.work / "evidence").mkdir()
+        (self.work / "evidence/TC-1-orders.png").write_bytes(b"png")
+        self.assertEqual(self.st("phase=validated", "validation=go").returncode, 0)
+
+    def test_enforcement_can_be_turned_off(self):
+        set_cfg(self.repo, workflow__enforce_transitions=False)
+        self.assertEqual(self.st("phase=passed").returncode, 0)
+
+    def test_non_phase_keys_are_never_refused(self):
+        self.assertEqual(self.st("review_round=3", "ticket=ABC-1").returncode, 0)
+
+
+class TestLessons(Base):
+    TABLE = ("# Lessons\n\n| ID | Mistake it prevents | Enforced by | Proof |\n|---|---|---|---|\n"
+             "| L-1 | timers patch render order | `lint/no-timers.js:4` | npm run lint on abc123 fails |\n"
+             "| L-2 | useEffect in product code | prose | |\n"
+             "| L-3 | raw SQL strings | checks/no-raw-sql.sh | |\n"
+             "| L-4 | a \\| b in rule | prose | |\n"
+             "| L-5 | timers | lint/no-timers.js::rule (line 3) | ci run 12 |\n"
+             "| L-6 | outside repo | /etc/hosts | x |\n")
+
+    def setUp(self):
+        super().setUp()
+        self.repo = make_repo(self.tmp)
+        (self.repo / "lint").mkdir()
+        (self.repo / "lint/no-timers.js").write_text("module.exports = {}\n")
+        (self.repo / ".claude/harness/LESSONS.md").write_text(self.TABLE)
+
+    def lessons(self):
+        r = run(["python3", ".claude/harness/scripts/wf-lessons.py", "--json"], self.repo, check=False)
+        return r.returncode, json.loads(r.stdout)
+
+    def test_report_separates_enforced_prose_and_missing(self):
+        code, rep = self.lessons()
+        self.assertEqual(code, 1)
+        self.assertEqual(rep["rules"], 6)
+        self.assertEqual(rep["unenforced"], ["L-2", "L-4"])
+        self.assertEqual(rep["missing_enforcer"], ["L-3 (checks/no-raw-sql.sh)", "L-6 (/etc/hosts)"])
+        self.assertEqual(rep["unproven"], [])
+
+    def test_template_table_is_empty_and_clean(self):
+        repo = make_repo(self.tmp, "fresh")
+        r = run(["python3", ".claude/harness/scripts/wf-lessons.py", "--json"], repo, check=False)
+        self.assertEqual((r.returncode, json.loads(r.stdout)["rules"]), (0, 0))
+
+    def test_banner_and_gate_report_unenforced_rules(self):
+        r = run([".claude/hooks/session-context.sh"], self.repo, check=False)
+        self.assertIn("lessons: 6 rule(s), not enforced: L-2, L-4, L-3 (checks/no-raw-sql.sh), L-6", r.stdout)
+        set_cfg(self.repo, commands__test="pytest", lessons__unenforced="block")
+        commit_all(self.repo)
+        head = run(["git", "rev-parse", "HEAD"], self.repo).stdout.strip()
+        rdir = self.repo / ".work/x/40-reviews"
+        rdir.mkdir(parents=True)
+        lenses = json.loads(run(["python3", ".claude/harness/scripts/hconfig.py", "review.lenses"], self.repo).stdout)
+        (rdir / "R1.findings.json").write_text(json.dumps({"round": 1, "head": head, "checks": {"test": "pass"},
+                                                           "lenses_run": lenses, "adversary_run": True, "findings": []}))
+        g = run(["python3", ".claude/harness/scripts/gate.py", "x", "--no-write"], self.repo, check=False)
+        self.assertEqual(g.returncode, 1, g.stdout)
+        self.assertIn("lessons without a working enforcer", g.stdout)
+
+    def test_forced_reinstall_keeps_the_lesson_table(self):
+        run(["bash", str(HARNESS / "install.sh"), str(self.repo), "--force"], self.repo)
+        self.assertEqual((self.repo / ".claude/harness/LESSONS.md").read_text(), self.TABLE)
+
+
 FAKE_CLAUDE = r"""#!/usr/bin/env python3
 # Stand-in for `claude -p`: the review session writes a passing R1, then prints a JSON result.
 import json, os, pathlib, subprocess, sys
@@ -548,6 +747,27 @@ class TestEvals(Base):
         with mock.patch.object(mod, "run", fake):
             r = mod.review(repo, "x", None)
         self.assertEqual((r["exit"], r["wrote_round"]), ("timeout", False))
+
+    def test_resume_reviews_only_the_missing_runs(self):
+        bindir = self.tmp / "bin"; bindir.mkdir(exist_ok=True)
+        calls = self.tmp / "calls"
+        (bindir / "claude").write_text(FAKE_REVIEWER.replace(
+            'print(json.dumps(', f'open({str(calls)!r}, "a").write(slug + "\\n")\nprint(json.dumps('))
+        (bindir / "claude").chmod(0o755)
+        env = {**ENV, "PATH": f"{bindir}:{ENV['PATH']}", "FAKE_TITLE": "SQL injection in find_user",
+               "FAKE_FILE": "app/users.py"}
+        keep, out = self.tmp / "runs", self.tmp / "results"
+        args = ["python3", "-I", str(self.RUNNER), "--case", "sql-injection", "--runs", "3",
+                "--resume", str(keep), "--out", str(out)]
+        r = run(args[:6] + ["1"] + args[7:], self.tmp, check=False, env=env)  # first: one run only
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        (keep / "sql-injection-2").mkdir()  # an interrupted run: folder, no review
+        shutil.rmtree(out)
+        r = run(args, self.tmp, check=False, env=env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(calls.read_text().split(), ["sql-injection", "sql-injection-2", "sql-injection-3"])
+        s = json.loads(next(out.glob("*.json")).read_text())["cases"][0]["summary"]
+        self.assertEqual((s["runs"], s["reused"], s["caught"], s["blocked"]), (3, 1, 3, 3))
 
     def test_keyword_on_the_wrong_file_is_not_a_catch(self):
         s = self.evaluate("SQL injection risk", "app/db.py")
@@ -909,6 +1129,18 @@ class TestLocalMode(Base):
         self.assertTrue((self.repo / ".work/demo/00-brief.md").exists(), "work dir not shared with main checkout")
         self.assertEqual(self.status(wt), "")
         self.assertEqual(guard(wt, "git push"), "ask")
+
+    def test_worktree_shares_lessons_and_checks_with_the_main_checkout(self):
+        run([".claude/harness/scripts/wf-new.sh", "demo", "try it"], self.repo)
+        wt = self.tmp / "p.worktrees/demo"
+        with open(wt / ".claude/harness/LESSONS.md", "a") as f:
+            f.write("| L-1 | timers in render | prose | |\n")
+        (wt / ".claude/harness/checks/no-timers.sh").write_text("exit 0\n")
+        self.assertIn("L-1", (self.repo / ".claude/harness/LESSONS.md").read_text())
+        (wt / ".claude/skills/verify-app/SKILL.md").write_text("---\nname: verify-app\n---\n")
+        self.assertTrue((self.repo / ".claude/skills/verify-app/SKILL.md").exists())
+        self.assertTrue((self.repo / ".claude/harness/checks/no-timers.sh").exists())
+        self.assertEqual(self.status(wt), "")
 
     def test_gate_runs_in_local_mode(self):
         set_cfg(self.repo, review__adversary=False, review__lenses=["correctness"])

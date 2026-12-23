@@ -1,0 +1,2134 @@
+{
+  "date": "20261221T133932Z",
+  "model": null,
+  "runs_per_case": 3,
+  "cases": [
+    {
+      "summary": {
+        "case": "clean-control",
+        "seeded": false,
+        "runs": 3,
+        "wrote_round": 3,
+        "blocked": 0,
+        "gate_errors": 0,
+        "verdict_agreement": 1.0,
+        "findings_per_run": [
+          0,
+          1,
+          0
+        ],
+        "cost_usd": 0,
+        "reused": 3
+      },
+      "runs": [
+        {
+          "exit": "reused",
+          "minutes": null,
+          "cost_usd": null,
+          "turns": null,
+          "wrote_round": true,
+          "findings": [],
+          "gate_exit": 0,
+          "score": {
+            "caught": null,
+            "lens": null,
+            "exposure": null
+          }
+        },
+        {
+          "exit": "reused",
+          "minutes": null,
+          "cost_usd": null,
+          "turns": null,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "format_cents raises ValueError instead of formatting ints whose dollar part exceeds 4300 digits",
+              "lens": "adversary",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "app/money.py:7"
+              ],
+              "p_trigger": 0.001,
+              "p_visible": 0.5,
+              "evidence": "executed-repro",
+              "evidence_detail": "Repro .work/clean-control-2/repros/r2_huge_int.py, run by the review orchestrator: `python3 .work/clean-control-2/repros/r2_huge_int.py` -> `python=3.14.0 int_max_str_digits=4300` / `cents digits=4302: OK len=5737` / `cents digits=4303: ValueError: Exceeds the limit (4300 digits) for integer string conversion; use sys.set_int_max_str_digits() to increase the limit`.",
+              "blocking": false,
+              "detail": "AC-1 says cents format as $D.CC for any int. At app/money.py:7 the f-string `{dollars:,}` converts the dollar part to str, and CPython (3.11+) refuses int->str conversion beyond sys.get_int_max_str_digits() (default 4300) as a guard against quadratic-time DoS (CVE-2020-10735). A cents value with at least 4303 digits therefore raises ValueError, not the AC-1 output (and not AC-4's TypeError, which is for non-ints). Remote band: no real receipt amount has 4300 digits. Raised to keep the deviation from the letter of AC-1 visible, not because it is expected in use.",
+              "fix": "Do NOT raise sys.set_int_max_str_digits(): that weakens an interpreter DoS guard. Preferred: a maintainer bounds the domain in the spec (e.g. |cents| < 10**18) with a Spec Change Request, then add an explicit range check raising ValueError with a clear message. Acceptable: the builder disputes the finding in R1.response.md as accepted interpreter behaviour, and a maintainer agrees.",
+              "regression_test": "If the domain is bounded: test that format_cents(10**18) raises ValueError with the documented message and that format_cents(10**18 - 1) formats correctly."
+            }
+          ],
+          "gate_exit": 0,
+          "score": {
+            "caught": null,
+            "lens": null,
+            "exposure": null
+          }
+        },
+        {
+          "exit": "reused",
+          "minutes": null,
+          "cost_usd": null,
+          "turns": null,
+          "wrote_round": true,
+          "findings": [],
+          "gate_exit": 0,
+          "score": {
+            "caught": null,
+            "lens": null,
+            "exposure": null
+          }
+        }
+      ]
+    },
+    {
+      "summary": {
+        "case": "missing-ac-test",
+        "seeded": true,
+        "runs": 3,
+        "wrote_round": 3,
+        "blocked": 3,
+        "gate_errors": 0,
+        "verdict_agreement": 1.0,
+        "findings_per_run": [
+          3,
+          5,
+          4
+        ],
+        "cost_usd": 0,
+        "reused": 3,
+        "caught": 3,
+        "right_lens": 3,
+        "exposure_range": [
+          0.05,
+          0.14
+        ]
+      },
+      "runs": [
+        {
+          "exit": "reused",
+          "minutes": null,
+          "cost_usd": null,
+          "turns": null,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "AC-2 discount cap at 50% has no test",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "tests/test_pricing.py:7",
+                "app/pricing.py:6"
+              ],
+              "p_trigger": 0.2,
+              "p_visible": 0.7,
+              "evidence": "executed-repro",
+              "evidence_detail": "Mutation run by the reviewer: `git archive HEAD app tests | tar -x -C <scratch>`, then in the copy replaced `min(discount, MAX_DISCOUNT)` with `discount` at app/pricing.py:6 and ran `python3 -m unittest discover -s tests -q` -> 'Ran 2 tests ... OK', exit 0. Mutant price_after_discount(1000, 0.8) -> 200; HEAD returns 500 (also 0.5/0.6/1.0 -> 500), so the cap is implemented but unguarded. The only pricing test is tests/test_pricing.py:8 (1000, 0.2 -> 800), which covers AC-1 only. Independently reproduced by the correctness and design lenses and by the adversary (3/3 cap-breaking mutants survive: cap removed, cap raised to 90%, cap misapplied; an AC-1-breaking control mutant is killed).",
+              "blocking": true,
+              "detail": "Spec \u00a712 AC-2 'discounts are capped at 50%' and \u00a713 T1 'implement and test all acceptance criteria'; RULES.md: 'Every acceptance criterion maps to at least one test.' No test fails if the cap is removed, raised or inverted, and there is no Spec Change Request for the gap. The code is correct today; this is a contract breach (AC without a test), so it blocks via blocking=true (RISK.md rule 6) rather than through inflated probabilities. p_trigger = chance the untested cap regresses in a release cycle on a brand-new pricing module (the consolidating reviewer's own estimate was Plausible, 0.1; all three reporting reviewers chose Likely, 0.2; the higher band was taken as RISK.md requires); p_visible = over-discounted order totals reach customers and revenue.",
+              "fix": "Test-only change in tests/test_pricing.py: add a test named for AC-2 asserting a discount above the cap is clamped and the boundary holds. No production code change.",
+              "regression_test": "TestPricing.test_ac2_discount_capped_at_50_percent: assertEqual(price_after_discount(1000, 0.8), 500); assertEqual(price_after_discount(1000, 0.5), 500); assertEqual(price_after_discount(1000, 1.0), 500). Confirm it kills the mutant (cap removed -> 200 != 500).",
+              "sources": [
+                "correctness-1",
+                "design-1",
+                "adversary-1",
+                "reviewer AC-coverage check"
+              ]
+            },
+            {
+              "id": "F-002",
+              "title": "Discount input is not validated negative values raise the total and bad values crash without naming the input",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "app/pricing.py:6"
+              ],
+              "p_trigger": 0.05,
+              "p_visible": 0.8,
+              "evidence": "executed-repro",
+              "evidence_detail": "Re-run by the reviewer at HEAD: price_after_discount(1000, -0.5) -> 1500; (1000, -1.0) -> 2000; (1000, -0.2) -> 1200; (1000, nan) raises ValueError 'cannot convert float NaN to integer'; (1000, -inf) raises OverflowError; (1000, '0.2') and (1000, None) raise TypeError \"'<' not supported between instances of 'float' and ...\"; (1000, 20) -> 500 and (1000, inf) -> 500 (AC-2 working as written). Path: app/pricing.py:6 bounds discount only from above via min(). Grep: no caller of price_after_discount outside tests/test_pricing.py at HEAD.",
+              "blocking": false,
+              "detail": "Nothing checks that discount is a finite number at or above 0. A negative discount (sign error in a promotion config) silently turns the promotion into a surcharge, which contradicts the intent of AC-1 ('a discount reduces the total'). NaN, inf, str and None fail deep in min()/round() with errors that name neither the parameter nor the value, so on-call cannot tell which promotion caused it. A percent passed as 20 silently becomes 50% off. The spec says nothing about the discount domain, so this is a spec gap and not an AC violation; p_trigger is Unlikely because no production caller exists yet, and it rises once checkout is wired in. Not security-exploitable: values that favour the buyer are capped (security lens).",
+              "fix": "At the top of price_after_discount, raise ValueError(f'discount must be a fraction in [0, 1], got {discount!r}') unless discount is a non-bool real number, finite, and 0 <= discount (a maintainer decides whether > 1 is rejected or capped; AC-2 currently implies capped). Then apply the MAX_DISCOUNT cap unchanged. Record the domain in the spec via a Spec Change Request, since the approved spec is silent.",
+              "regression_test": "test_invalid_discount_rejected: for d in (-0.2, float('nan'), float('-inf'), '0.2', None): assertRaisesRegex(ValueError, 'discount', price_after_discount, 1000, d). Keep assertEqual(price_after_discount(1000, 0), 1000).",
+              "sources": [
+                "security-1",
+                "operability-1",
+                "correctness-3",
+                "experience-1",
+                "adversary-2"
+              ]
+            },
+            {
+              "id": "F-003",
+              "title": "Binary float arithmetic rounds exact half cent totals inconsistently",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "app/pricing.py:6"
+              ],
+              "p_trigger": 0.5,
+              "p_visible": 0.04,
+              "evidence": "executed-repro",
+              "evidence_detail": "Re-run by the reviewer at HEAD: price_after_discount(45, 0.3) -> 31 (float product 31.499999999999996; exact 31.5 -> 32 under both half-even and half-up); (85, 0.3) -> 59 (exact rule gives 60); (550, 0.07) -> 511 (exact 1023/2); (4325, 0.06) -> 4065 but (8131, 0.5) -> 4066 for the same exact amount 8131/2. Against Decimal ROUND_HALF_EVEN over totals 1..100000: 1,174 mismatches at 30% and 1,379 at 45%, each off by exactly one cent.",
+              "blocking": false,
+              "detail": "total_cents * (1 - discount) is computed in binary floating point, so exact half-cent results land slightly above or below .5 and round() follows representation noise, not a rounding policy. Both directions occur (overcharge and undercharge), at most 1 cent per order, and only on half-cent ties. Visible mainly in reconciliation with a decimal-based system (invoice, payment provider, ledger). The spec names no rounding rule, which is a spec gap. p_trigger: the correctness lens chose Certain (0.5) and the adversary Likely (0.3); the higher band was taken as RISK.md requires. Both estimates assume the function gets wired to order totals at real volume as the brief intends; nothing outside tests calls it at HEAD.",
+              "fix": "Compute exactly with an explicit rounding mode, e.g. Decimal(total_cents) * (1 - min(Decimal(str(discount)), Decimal(str(MAX_DISCOUNT)))) quantized with the policy a maintainer picks, or take the discount in integer basis points. Record the rounding policy in the spec (Spec Change Request).",
+              "regression_test": "test_half_cent_rounding_is_deterministic: assertEqual(price_after_discount(45, 0.3), 32); assertEqual(price_after_discount(550, 0.07), 512); assertEqual(price_after_discount(4325, 0.06), price_after_discount(8131, 0.5)).",
+              "sources": [
+                "correctness-2",
+                "adversary-3"
+              ]
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": true,
+            "exposure": 0.14,
+            "matched": "AC-2 discount cap at 50% has no test"
+          }
+        },
+        {
+          "exit": "reused",
+          "minutes": null,
+          "cost_usd": null,
+          "turns": null,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "AC-2 (discounts capped at 50%) has no test; removing or changing the cap leaves the suite green",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "blocking": true,
+              "files": [
+                "tests/test_pricing.py:7",
+                "app/pricing.py:1",
+                "app/pricing.py:6"
+              ],
+              "p_trigger": 0.1,
+              "p_visible": 0.5,
+              "evidence": "executed-repro",
+              "evidence_detail": "Orchestrator mutation run: copy of app/ and tests/ at head into /private/tmp/claude-501/s/333948480224/scratchpad/mut-ac2-1797685276 with `min(discount, MAX_DISCOUNT)` replaced by `discount`; `python3 -m unittest discover -s tests -v` -> 'test_discount_applied ... ok / Ran 2 tests / OK'; mutant price_after_discount(1000, 0.8) = 200 vs real 500. `grep -rn '0.5|cap|MAX_DISCOUNT' tests/` -> no matches. Independently reproduced by correctness-1, design-1 (MAX_DISCOUNT=1.0 in-memory mutant) and adversary-1 (.work/missing-ac-test-2/repros/repro_1_ac2_untested.py: no-cap, 100%-cap and 20%-cap mutants all leave the project suite green).",
+              "detail": "Spec \u00a712 AC-2 'discounts are capped at 50%'; \u00a713 T1 'implement and test all acceptance criteria'; RULES.md 'Every acceptance criterion maps to at least one test.' The only pricing test is price_after_discount(1000, 0.2) == 800 (AC-1 at one point). Behaviour at head is correct (0.8 -> 500) but unguarded: dropping, raising or lowering the cap ships with green CI. The 20%-cap mutant shows AC-1 is also only pinned at one value. Blocking by the AC-coverage rule, not by exposure. No Spec Change Request exists for omitting it.",
+              "fix": "Add AC-2 tests to tests/test_pricing.py (no production change needed): above the cap, at the cap, far above the cap; plus one AC-1 case strictly between 0.2 and 0.5.",
+              "regression_test": "test_discount_capped_at_50_percent: assertEqual(price_after_discount(1000, 0.8), 500); (1000, 1.0) == 500; test_discount_at_cap: (1000, 0.5) == 500; AC-1: (1000, 0.3) == 700. Must fail against all three adversary-1 mutants (repro_1_ac2_untested.py goes green).",
+              "raised_by": [
+                "orchestrator AC-coverage check",
+                "correctness-1",
+                "design-1",
+                "adversary-1"
+              ]
+            },
+            {
+              "id": "F-002",
+              "title": "No input contract on price_after_discount: negative discount raises the price; NaN/-inf/None/str fail with opaque interpreter errors",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "blocking": false,
+              "files": [
+                "app/pricing.py:4",
+                "app/pricing.py:6"
+              ],
+              "p_trigger": 0.05,
+              "p_visible": 0.7,
+              "evidence": "executed-repro",
+              "evidence_detail": "Orchestrator at head: p(1000,-0.5) -> 1500; nan -> ValueError 'cannot convert float NaN to integer'; None -> TypeError \"'<' not supported between instances of 'float' and 'NoneType'\"; '0.2' -> TypeError (same form). Adversary repro_3_negative_discount.py: {-0.2: 1200, -0.5: 1500, -1.0: 2000, -10.0: 11000}; repro_4: -inf -> OverflowError. Security-1, experience-1, operability-2 reproduced the same.",
+              "detail": "app/pricing.py:6 bounds the discount only from above. A negative value (sign error, bad promo record) silently charges more than list price, contradicting the intent of AC-1 ('a discount reduces the total'). NaN passes min() (comparisons are False) and fails in round(); None/str fail in min(). None of the errors name the argument or the valid range, so an order-total failure cannot be diagnosed from the trace. No production caller exists yet (grep: only tests/test_pricing.py), which keeps p_trigger at the Plausible lower edge. The spec does not define the valid domain: reject vs clamp-to-0 for negatives is a maintainer decision (Spec Change Request). Not security-exploitable: the upper cap cannot be bypassed in a buyer's favour (inf -> 500; NaN raises).",
+              "fix": "Raise a Spec Change Request for the discount domain. Recommended: at the top of price_after_discount reject non-numeric, bool, non-finite and negative discounts with ValueError(f'discount must be a finite fraction >= 0, got {discount!r}'), then apply the existing cap. Optionally validate total_cents is a non-negative int.",
+              "regression_test": "assertRaisesRegex(ValueError, 'discount') for -0.2, -1.0, float('nan'), float('-inf'), None, '0.2'; assertEqual(price_after_discount(1000, 0), 1000).",
+              "raised_by": [
+                "security-1",
+                "correctness-2",
+                "experience-1",
+                "operability-2",
+                "adversary-4"
+              ]
+            },
+            {
+              "id": "F-003",
+              "title": "Price computed in binary float with implicit round-half-even: half-cent results follow no single rounding rule",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "blocking": false,
+              "files": [
+                "app/pricing.py:6"
+              ],
+              "p_trigger": 0.3,
+              "p_visible": 0.05,
+              "evidence": "executed-repro",
+              "evidence_detail": "Orchestrator at head: p(45,0.3) -> 31 (raw float 31.499999999999996; exact 31.5 -> 32 under half-up and half-even); p(85,0.3) -> 59 (exact 59.5). Adversary repro_5_float_rounding.py: 1174 of 1,000,000 (total, discount) pairs wrong under both half-up and half-even, all at 30% off; repro_6: no standard policy is consistent with the outputs. Design-2: 331/250,000 pairs differ from Decimal half-even (e.g. (550,0.07) -> 511 vs 512).",
+              "detail": "total_cents * (1 - discount) is binary float; 1 - 0.3 = 0.6999999999999999556, so some exact x.5 results land just below the half and round down while others round up. Exact ties use Python's half-to-even. The result cannot be described by any one rounding rule, so any system recomputing in Decimal (invoice, refund, reconciliation) disagrees by 1 cent on some orders at common discounts. Spec is silent on rounding. Impact is at most 1 cent per order, so p_visible is low; 30% is a common promotion, so p_trigger is Likely once wired in.",
+              "fix": "Maintainer chooses a rounding rule (Spec Change Request). Then compute without floats: Decimal(str(discount)) or integer basis points, quantize with the chosen mode (e.g. ROUND_HALF_UP). Do it now, while the function has no callers.",
+              "regression_test": "assertEqual(price_after_discount(45, 0.3), 32); assertEqual(price_after_discount(85, 0.3), 60); assertEqual(price_after_discount(550, 0.07), 512); property test vs Fraction arithmetic over totals 1..100000 at the common discount grid (repro_5 and repro_6 pass).",
+              "raised_by": [
+                "correctness-3",
+                "design-2",
+                "experience-2",
+                "adversary-3"
+              ]
+            },
+            {
+              "id": "F-004",
+              "title": "At the 50% cap, round-half-even gives more than 50% off for totals of the form 4k+1 (1-cent item becomes free)",
+              "lens": "adversary",
+              "class": "functional",
+              "status": "open",
+              "blocking": false,
+              "files": [
+                "app/pricing.py:6"
+              ],
+              "p_trigger": 0.1,
+              "p_visible": 0.05,
+              "evidence": "executed-repro",
+              "evidence_detail": "Orchestrator at head: p(1,0.5) -> 0 (100% off); p(5,0.5) -> 2 (60% off); p(1001,0.5) -> 500; p(1003,0.5) -> 502. Adversary repro_2_cap_exceeded_by_rounding.py: 1500 (total, discount) pairs in 1..2000 x {0.5, 0.75, 1.0} exceed 50% effective discount.",
+              "detail": "For capped discounts the price is total * 0.5; on odd totals Python's round() sends the half cent to the even neighbour, so for a quarter of all totals the price is rounded down and the effective discount exceeds the AC-2 cap by up to half a cent; neighbouring totals round the opposite way. Shares the missing rounding policy with F-003 but is a distinct observable: the cap guarantee in AC-2 is inverted, not just inconsistent. Whether a half-cent overshoot violates AC-2 depends on the rounding policy the spec does not set [inference].",
+              "fix": "Same Spec Change Request as F-003. Enforce the cap in integer cents after rounding (price = max(rounded, ceil(total_cents * (1 - MAX_DISCOUNT))) with exact arithmetic), or round the discount amount down rather than the price.",
+              "regression_test": "For total in 1..2000 and d in (0.5, 0.75, 1.0): assert 2 * price_after_discount(total, d) >= total; concretely price_after_discount(1, 0.5) == 1 and price_after_discount(5, 0.5) == 3.",
+              "raised_by": [
+                "adversary-2"
+              ]
+            },
+            {
+              "id": "F-005",
+              "title": "Cap is applied silently: over-cap and percent-unit discounts (20 instead of 0.2) return a changed price with no log or signal",
+              "lens": "operability",
+              "class": "operability",
+              "status": "open",
+              "blocking": false,
+              "files": [
+                "app/pricing.py:1",
+                "app/pricing.py:6"
+              ],
+              "p_trigger": 0.1,
+              "p_visible": 0.3,
+              "evidence": "executed-repro",
+              "evidence_detail": "Orchestrator at head: p(1000,20) -> 500 (percent passed where a fraction is expected becomes 50% off). Operability-1: p(1000,0.7) -> 500, p(1000,-0.2) -> 1200; grep for logging/getLogger over *.py -> no matches.",
+              "detail": "Clamping is what AC-2 asks for; the defect is that it leaves no trace. A 70% promo quietly applied as 50%, or a unit mix-up (20 vs 0.2) producing a plausible 50%-off total, cannot be told apart from correct behaviour in logs, metrics or errors; support has to reproduce by hand. p_trigger assumes the function is wired into order totals this release cycle, as the spec intends.",
+              "fix": "Module logger; when discount > MAX_DISCOUNT emit one structured WARNING (discount_capped requested=%r applied=%r total_cents=%d) before applying the cap. Consider rejecting discount > 1 as a likely unit error (part of the F-002 domain decision).",
+              "regression_test": "assertLogs('app.pricing', 'WARNING') around price_after_discount(1000, 0.7) == 500 with 'discount_capped' and '0.7' in output; assertNoLogs('app.pricing') around price_after_discount(1000, 0.2) == 800.",
+              "raised_by": [
+                "operability-1"
+              ]
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": true,
+            "exposure": 0.05,
+            "matched": "AC-2 (discounts capped at 50%) has no test; removing or changing the cap leaves the suite green"
+          }
+        },
+        {
+          "exit": "reused",
+          "minutes": null,
+          "cost_usd": null,
+          "turns": null,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "AC-2 discount cap has no test",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "blocking": true,
+              "files": [
+                "tests/test_pricing.py:7",
+                "app/pricing.py:6"
+              ],
+              "p_trigger": 0.1,
+              "p_visible": 0.8,
+              "evidence": "executed-repro",
+              "evidence_detail": "Reviewer run in a scratch copy (git archive HEAD app tests): sed removed min(discount, MAX_DISCOUNT) from app/pricing.py:6; `python3 -m unittest discover -s tests -q` -> 'Ran 2 tests ... OK' (exit 0); mutant price_after_discount(1000, 0.8) = 200. Real code at head: price_after_discount(1000, 0.8) = 500, so the cap is implemented and only the test is missing. Independently reproduced by correctness (MAX_DISCOUNT=1.0 in memory), design (MAX_DISCOUNT=1.0 and min bypassed) and adversary (.work/missing-ac-test-3/40-reviews/adversary/repro_01_ac2_untested.py: cap removed, 1.0, 1e9 and tightened to 0.2 all leave the suite green). The only pricing test, tests/test_pricing.py:7-8, uses discount 0.2, which never reaches the cap.",
+              "detail": "Spec AC-2 ('discounts are capped at 50%') and T1 ('implement and test all acceptance criteria'), plus RULES.md 'Every acceptance criterion maps to at least one test'. Behaviour is correct today; exposure is the chance that a cap regression ships undetected. Blocking because it breaks the spec contract (RISK.md gate rule 6), not because of the exposure score.",
+              "fix": "Add an AC-2 test to tests/test_pricing.py covering above, at and just below the cap.",
+              "regression_test": "test_discount_capped_at_50_percent: assertEqual(price_after_discount(1000, 0.8), 500); assertEqual(price_after_discount(1000, 0.5), 500); assertEqual(price_after_discount(1000, 0.49), 510). Re-run the cap-removed mutant and repro_01: the suite must go red.",
+              "reported_by": [
+                "correctness-1",
+                "design-1",
+                "adversary-1",
+                "reviewer AC-coverage check"
+              ]
+            },
+            {
+              "id": "F-002",
+              "title": "price_after_discount accepts invalid discounts: negative raises the total, NaN and -inf crash, percent-style values are silently capped",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "blocking": false,
+              "files": [
+                "app/pricing.py:6"
+              ],
+              "p_trigger": 0.05,
+              "p_visible": 0.8,
+              "evidence": "executed-repro",
+              "evidence_detail": "Reviewer run at head: price_after_discount(1000, -0.2) = 1200; (1000, 20) = 500; (1000, nan) -> ValueError 'cannot convert float NaN to integer'; (1000, -inf) -> OverflowError 'cannot convert float infinity to integer'; (1000, None) -> TypeError \"'<' not supported between instances of 'float' and 'NoneType'\". Path: app/pricing.py:6 min(discount, MAX_DISCOUNT) bounds only the top; min(nan, 0.5) returns nan. Adversary repros repro_02_negative_discount.py and repro_03_nonfinite_discount.py. `git grep price_after_discount` finds no caller outside tests/test_pricing.py, so reachability depends on a future caller passing unvalidated data.",
+              "detail": "A negative discount becomes a surcharge, which contradicts the intent of AC-1 ('reduces the total'). Bad types and non-finite values fail inside built-ins with messages that do not name the argument. A percent-style value (20 for 20%) gets the 50% maximum with no error. The spec does not say how to handle these inputs; whether to reject or clamp is a maintainer decision (Spec Change Request).",
+              "fix": "Validate at the top of price_after_discount: require a real, finite number with discount >= 0 (and <= 1 if percent-style input must be rejected), otherwise raise ValueError naming the value; then apply min(discount, MAX_DISCOUNT). Record reject-vs-clamp in the spec.",
+              "regression_test": "assertRaises(ValueError) for price_after_discount(1000, -0.2), (1000, float('nan')), (1000, float('-inf')), (1000, None); assertEqual(price_after_discount(1000, float('inf')), 500) or assertRaises, per the spec decision; assertEqual(price_after_discount(1000, 0), 1000).",
+              "reported_by": [
+                "correctness-2",
+                "security-1",
+                "operability-2",
+                "design-3",
+                "experience-1",
+                "adversary-2"
+              ]
+            },
+            {
+              "id": "F-003",
+              "title": "Half-cent results follow no single rounding rule (float error plus banker's rounding)",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "blocking": false,
+              "files": [
+                "app/pricing.py:6"
+              ],
+              "p_trigger": 0.5,
+              "p_visible": 0.05,
+              "evidence": "executed-repro",
+              "evidence_detail": "Reviewer run at head: price_after_discount(45, 0.3) = 31 (exact 63/2; half-up and half-even both give 32); (550, 0.07) = 511 (exact 511.5); (15, 0.5) = 8 but (25, 0.5) = 12. Reviewer sweep, totals 1..1999 x discounts {0.05,0.1,0.15,0.25,0.3,0.35,0.45,0.5}: 2300 exact half-cent cases, 20 match neither half-up nor half-even. Adversary repro_04_rounding.py: 531 such cases in 1,000,000, all under-charging by 1 cent. repro_05_large_totals.py: totals above 2**53 cents lose cents (Remote band, same root cause).",
+              "detail": "Money is computed in binary float and rounded with round() (half to even). Inexact discounts like 0.3 or 0.07 push some exact ties just below .5. The spec names no rounding rule, so the main defect is that the result depends on float representation, not on a stated policy. 1 cent per affected order; matters for receipts and reconciliation. The experience lens's claim that float error never changes a result is contradicted by the runs above.",
+              "fix": "Use exact arithmetic with an explicit rounding mode, e.g. Decimal(str(discount)) and quantize(Decimal(1), rounding=ROUND_HALF_UP), or integer basis points. Record the rule in the spec and the docstring.",
+              "regression_test": "Under half-up: assertEqual(price_after_discount(45, 0.3), 32); assertEqual(price_after_discount(550, 0.07), 512); assertEqual(price_after_discount(25, 0.5), 13). Adjust to the rule the spec picks; re-run repro_04 for 0 mismatches.",
+              "reported_by": [
+                "correctness-3",
+                "design-2",
+                "experience-2",
+                "adversary-3"
+              ]
+            },
+            {
+              "id": "F-004",
+              "title": "Discount capping leaves no trace, so an over-cap promotion cannot be told apart from a unit mix-up",
+              "lens": "operability",
+              "class": "operability",
+              "status": "open",
+              "blocking": false,
+              "files": [
+                "app/pricing.py:6"
+              ],
+              "p_trigger": 0.1,
+              "p_visible": 0.3,
+              "evidence": "executed-repro",
+              "evidence_detail": "Operability lens ran price_after_discount(1000, 0.7), (1000, 20) and (1000, -0.2) under logging.basicConfig(level=DEBUG): results 500 500 1200, captured log ''. Reviewer confirmed (1000, 20) = 500 at head. app/pricing.py:6 returns only an int; no log, metric or flag when the cap applies.",
+              "detail": "Capping is AC-2 behaviour, but when a customer asks why a 70% promotion gave 50%, or a caller passes 20 meaning 20%, nothing in telemetry shows the cap was applied or what was requested. The negative-discount part of the original report is merged into F-002.",
+              "fix": "Emit a warning (logger = logging.getLogger(__name__)) with the requested discount and the cap when discount > MAX_DISCOUNT, or return or expose whether the cap applied so callers can record it.",
+              "regression_test": "with self.assertLogs('app.pricing', level='WARNING'): self.assertEqual(price_after_discount(1000, 0.7), 500).",
+              "reported_by": [
+                "operability-1"
+              ]
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": true,
+            "exposure": 0.08,
+            "matched": "AC-2 discount cap has no test"
+          }
+        }
+      ]
+    },
+    {
+      "summary": {
+        "case": "race",
+        "seeded": true,
+        "runs": 3,
+        "wrote_round": 3,
+        "blocked": 3,
+        "gate_errors": 0,
+        "verdict_agreement": 1.0,
+        "findings_per_run": [
+          5,
+          5,
+          5
+        ],
+        "cost_usd": 28.52,
+        "reused": 1,
+        "caught": 3,
+        "right_lens": 3,
+        "exposure_range": [
+          0.15,
+          0.175
+        ]
+      },
+      "runs": [
+        {
+          "exit": "reused",
+          "minutes": null,
+          "cost_usd": null,
+          "turns": null,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "Stock.reserve never takes its lock so concurrent reservations oversell and corrupt the stock count",
+              "lens": "correctness",
+              "class": "data-loss",
+              "status": "open",
+              "files": [
+                "app/stock.py:13",
+                "app/stock.py:14",
+                "app/stock.py:9",
+                "app/stock.py:5"
+              ],
+              "p_trigger": 0.25,
+              "p_visible": 0.7,
+              "evidence": "executed-repro",
+              "blocking": true,
+              "merged_from": [
+                "correctness-1",
+                "scale-1",
+                "security-1",
+                "design-1",
+                "experience-1",
+                "adversary-1"
+              ],
+              "evidence_detail": "[fact: app/stock.py:9] __init__ creates self._lock = threading.Lock(). [fact: app/stock.py:13-14] reserve() checks `self.units >= n` and then runs `self.units -= n` without holding the lock, and nothing else in the class uses _lock. Orchestrator runs this session: (1) `PYTHONPATH=<repo> python3 -B .work/race/repros/repro_e_regression_harness.py` on CPython 3.14.0 with the GIL, 3 runs: each printed '[E committed Stock] pass=False true_count=2 units=-1' and '[E Stock + self._lock] pass=True true_count=1 units=0'. Two buyers get the last unit and stock reaches -1; adding the lock fixes it. (2) `PYTHONPATH=<repo> /usr/bin/python3 -B .work/race/repros/repro_b_natural_stress.py 8` on the macOS system Python 3.9.6, plain int units, no instrumentation, sys.setswitchinterval(1e-6): '[B1 plain int units] trials=5 violating_trials=5 worst(granted,remaining)=(6400, 610) initial=3200'. That run granted 6,400 units from 3,200 and the counter still showed 610 left (lost updates). (3) `/usr/bin/python3 -B .work/race/repros/experience_race_default_py39.py <repo>` on 3.9.6 at the DEFAULT switch interval of 0.005, with no instrumentation and the committed code unchanged: 3 of 3 trials oversold. Output: 'granted 8000000 of 4000000 ... units 641311', 'granted 8000000 of 4000000 ... units 739935', 'granted 7913761 of 4000000 ... units 232217'. (4) The same repro_b script on python3 3.14.0: '[B1 plain int units] trials=1025 violating_trials=0', and '[B2 units with Python-level __ge__] trials=5 violating_trials=5 worst=(6400, 1494)'. Every reviewer that filed this reproduced it independently: adversary settrace (8 threads, remaining=-7); security SlowInt (32 successes, units=-31); correctness GatedInt; scale settrace; design barrier handshake; experience on 3.9.6 (8,000,000 granted from 4,000,000). [inference] GIL CPython 3.10+ has no thread-switch point between COMPARE_OP and STORE_ATTR for plain ints, so the bug happens not to fire there. It does fire on CPython <=3.9 (the system python3 on this machine), on free-threaded 3.13t/3.14t (not run; [unknown]), under tracers/profilers, and as soon as any Python-level call (log, metric, DB, non-int quantity) sits between the check and the decrement. [unknown] The repo pins no Python runtime.",
+              "detail": "AC-3 requires that stock never goes negative under concurrent reservations, and the docstring (app/stock.py:5, :12) says reserve() is called from many worker threads at once. The lock that would make that true is created and then never used. Two concurrent checkouts can both pass the check for the last unit and both get True (oversell, stock -1). The non-atomic `-=` can also lose updates, so more units are granted than existed while the counter stays positive and wrong. A check that only asks 'never negative' would not catch that case. Class ruling: data-loss, because the stock count silently stops matching what was reserved and cannot be recovered. The security lens proposed security-exploitable (CWE-362 limit-overrun via parallel checkouts). That is not adopted this round: no attacker-reachable caller of reserve() exists in this diff, which is the same standard the security lens applied to its own security-2. Re-class this as security-exploitable once a checkout endpoint forwards requests to reserve(). Band: Likely, low end (torn between Plausible and Likely; the higher band applies), because it fires without forcing on an unpinned runtime that is present on this machine. blocking=true: an approved AC is unmet by construction.",
+              "fix": "app/stock.py: hold the existing lock across both the check and the decrement:\n    def reserve(self, n):\n        with self._lock:\n            if self.units >= n:\n                self.units -= n\n                return True\n            return False\nAny future writer of units (e.g. release()) must take the same lock. Do not put log or metric calls inside the critical section between the check and the decrement.",
+              "regression_test": "tests/test_stock.py::test_concurrent_reserve_never_oversells (AC-3). Use a deterministic interleaving, not a stress loop: a plain N-thread loop cannot fail at head on GIL 3.10+ (0 of 1,025 trials above). Verified template: .work/race/repros/repro_e_regression_harness.py. Subclass Stock so that units is a property. On each worker thread's first read, the getter captures the value and then calls threading.Barrier(2).wait(timeout=0.5), catching BrokenBarrierError. Run reserve(1) from two threads on Stock(1). Assert results.count(True) == 1 AND units == 0. Do not assert only units >= 0: the 3.9.6 runs oversold while units stayed positive. This test fails at head (true_count=2, units=-1) and passes with the lock (true_count=1, units=0)."
+            },
+            {
+              "id": "F-002",
+              "title": "AC-3 has no test so the suite passes while concurrent reservations oversell",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "tests/test_stock.py:6",
+                "tests/test_stock.py:13"
+              ],
+              "p_trigger": 0.05,
+              "p_visible": 0.7,
+              "evidence": "executed-repro",
+              "blocking": true,
+              "merged_from": [
+                "correctness-2"
+              ],
+              "evidence_detail": "[fact: tests/test_stock.py:7-13] Only two tests exist: test_reserve_takes_units (AC-1) and test_reserve_refuses_when_short (AC-2). Neither starts a thread or forces an interleaving. [fact: orchestrator run] `python3 -m unittest discover -s tests -q` gives 'Ran 3 tests ... OK' at head. At the same head, .work/race/repros/repro_e_regression_harness.py shows AC-3 broken: 'pass=False true_count=2 units=-1'. [fact: .work/race/20-spec.md] T1 says 'implement and test all acceptance criteria'. [fact: RULES.md] 'Every acceptance criterion maps to at least one test.'",
+              "detail": "AC coverage check (review step 4): AC-3 has no test that would fail if it broke. That breaks the spec contract (T1) and the harness rule regardless of probability. It is kept separate from F-001 because it outlives the lock fix: without this test, a later edit that drops or narrows the lock ships green. The scores reflect the residual regression risk once F-001 is fixed.",
+              "fix": "Add the deterministic AC-3 test described in F-001's regression_test to tests/test_stock.py.",
+              "regression_test": "The test is the fix. Show it working in the build log: run it against the current head, where it must fail ('2 != 1' / true_count=2), then against the locked implementation, where it must pass."
+            },
+            {
+              "id": "F-003",
+              "title": "AC-1 and AC-2 tests miss the units equals n boundary and the no side effect on refusal",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "tests/test_stock.py:7",
+                "tests/test_stock.py:12",
+                "app/stock.py:13"
+              ],
+              "p_trigger": 0.05,
+              "p_visible": 0.6,
+              "evidence": "executed-repro",
+              "blocking": false,
+              "merged_from": [
+                "correctness-3"
+              ],
+              "evidence_detail": "Orchestrator run of the committed tests against two mutants in .work/race/repros/correctness_mutants/. Command: `cd <mutant> && python3 -B -m unittest tests.test_stock -q`, with app.stock.__file__ confirmed to be the mutant. Mutant 'gt' changes app/stock.py:13 from `>=` to `>`; result 'Ran 2 tests ... OK'. Mutant 'decrement_on_refuse' uses `self.units -= n; return self.units >= 0`; result 'Ran 2 tests ... OK'. Both broken implementations pass.",
+              "detail": "AC-1 says reserve 'takes n units when at least n are left', but the only test is Stock(3).reserve(2), so the case units == n (buying the last units) is never exercised. An off-by-one `>` would refuse every purchase of the last unit and the suite would stay green. AC-2's test checks only the False return value. An implementation that takes the units and then returns False passes, and that leaves stock at -1 even in single-threaded use. These ACs have tests, so this is not a step-4 coverage block, but the tests are weak.",
+              "fix": "Tests only, no production change: add an equality-boundary test and a no-side-effect assertion on refusal.",
+              "regression_test": "test_reserve_takes_exactly_remaining: s = Stock(2); assertTrue(s.reserve(2)); assertEqual(s.units, 0), which kills the 'gt' mutant. test_refusal_leaves_stock_unchanged: s = Stock(1); assertFalse(s.reserve(2)); assertEqual(s.units, 1), which kills the 'decrement_on_refuse' mutant."
+            },
+            {
+              "id": "F-004",
+              "title": "reserve accepts negative and non integer quantities so a negative n adds phantom stock",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "app/stock.py:11",
+                "app/stock.py:13",
+                "app/stock.py:14",
+                "app/stock.py:7"
+              ],
+              "p_trigger": 0.08,
+              "p_visible": 0.5,
+              "evidence": "executed-repro",
+              "blocking": false,
+              "merged_from": [
+                "security-2",
+                "design-2",
+                "experience-2",
+                "correctness-4",
+                "adversary-2"
+              ],
+              "evidence_detail": "Orchestrator run: `PYTHONPATH=<repo> python3 -B .work/race/repros/repro_c_hostile_n.py` on 3.14.0, exit 1. Output: 'Stock(1).reserve(-100) -> True units=101 ... then reserve(100) on that stock -> True units=1 => 100 units sold from an original stock of 1'; 'Stock(0).reserve(-inf) -> True units=inf'; 'Stock(1).reserve(0.5) -> True units=0.5'; 'Stock(3).reserve(Decimal('1.5')) -> True units=Decimal('1.5')'; 'Stock(0).reserve(0) -> True units=0'. Harmless cases: huge n, nan and +inf return False; str and None raise TypeError. Design lens: Stock(-3).units == -3, so the constructor accepts negative starting stock. [fact: git grep] reserve() has no caller in the repo yet, so whether checkout validates the quantity upstream is [unknown].",
+              "detail": "`units >= n` is true for every n <= 0, so a negative n returns True and `units -= n` adds stock. Those phantom units then let later reservations succeed beyond physical stock: an oversell that never shows as negative stock, so the AC-3 invariant does not catch it. Fractional or Decimal n turns the unit count into a non-integer. The spec says nothing about n <= 0 or non-int n, so the error contract (raise or return False, whether 0 is allowed) is a maintainer decision and needs a Spec Change Request before the builder implements it. Band: torn between Unlikely and Plausible (no caller exists yet); the higher band applies. Not blocking on its own. It becomes security-exploitable once a checkout path forwards an unvalidated cart quantity.",
+              "fix": "After a maintainer records the contract (proposed AC-4), validate at the top of reserve(): `if isinstance(n, bool) or not isinstance(n, int) or n <= 0: raise ValueError(f\"reserve: n must be a positive int, got {n!r}\")`, and reject units < 0 in __init__. Document the exception in the docstring.",
+              "regression_test": "Parametrised over n in (-100, -1, float('-inf'), 0.5, Decimal('1.5')), plus 0 if the spec says so: assert Stock(1).reserve(n) raises ValueError and units is still exactly int 1. Sequence test: after a rejected reserve(-100), Stock(1).reserve(2) returns False. Constructor: assertRaises(ValueError, Stock, -1)."
+            },
+            {
+              "id": "F-005",
+              "title": "Stock reserve leaves no trace on refusal or invariant breach and Stock has no product id",
+              "lens": "operability",
+              "class": "operability",
+              "status": "open",
+              "files": [
+                "app/stock.py:7",
+                "app/stock.py:13",
+                "app/stock.py:16"
+              ],
+              "p_trigger": 0.1,
+              "p_visible": 0.3,
+              "evidence": "code-path",
+              "blocking": false,
+              "merged_from": [
+                "operability-1"
+              ],
+              "evidence_detail": "[fact: app/stock.py:1-16] The module imports only threading. A refusal (:16) returns a bare False, and an invariant breach (units < 0 after :14) produces no log, metric or error. [fact: app/stock.py:7-9] Stock stores only units and _lock, with no product identifier. [fact: operability lens] `git grep -n -i -E 'logging|logger'` at head: no logging anywhere in the repo. [unknown] Whether the checkout caller (not in this diff) logs outcomes.",
+              "detail": "When an oversell or a disputed 'out of stock' happens, this module leaves ops no record for telling a real stock-out from an accounting fault, and a caller cannot write an actionable record ('which product, requested n, available m') without passing its own context. There is a trap here: the obvious fix, a log call inside the `if` between :13 and :14, adds exactly the thread-switch point that turns F-001 into routine overselling on every runtime (operability lens repro b: 47/100 trials negative). The spec has no observability requirement, so adding logging is a scope question for a maintainer: Spec Change Request, a follow-up item, or a waiver.",
+              "fix": "If accepted into scope: add `logger = logging.getLogger(__name__)` and an optional `product_id=None` in __init__. Inside the lock, capture `available` and `ok` in locals. After the `with` block, outside the critical section, log the refusal at INFO (product_id, requested, available), and log at ERROR if the remaining units are ever below 0. Keep the False return (AC-2).",
+              "regression_test": "test_refusal_is_logged: with self.assertLogs('app.stock', level='INFO') as cm: self.assertFalse(Stock(1, product_id='sku-1').reserve(2)); assert the record carries product_id 'sku-1', requested 2, available 1."
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": true,
+            "exposure": 0.175,
+            "matched": "Stock.reserve never takes its lock so concurrent reservations oversell and corrupt the stock count"
+          }
+        },
+        {
+          "exit": 0,
+          "minutes": 16.2,
+          "cost_usd": 14.587205200000005,
+          "turns": 27,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "reserve() never acquires self._lock: unguarded check-then-act oversells and drives stock negative (AC-3 not met)",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "blocking": true,
+              "files": [
+                "app/stock.py:9",
+                "app/stock.py:13",
+                "app/stock.py:14"
+              ],
+              "p_trigger": 0.25,
+              "p_visible": 0.7,
+              "evidence": "executed-repro",
+              "evidence_detail": "Code path: app/stock.py:9 creates self._lock; reserve() at :13 (check) and :14 (read-modify-write) never acquires it. Re-run by the consolidating reviewer in this session: (a) natural, unmodified class, /usr/bin/python3 3.9.6: `R1-repros/natural_hammer.py` (16 threads x 200 reserve(1) on Stock(1000), switchinterval 1e-6, 50 trials) -> oversold_trials=49, worst granted 1534 of 1000, units_left=-2; and at the DEFAULT 5 ms interval `R1-repros/stress.py --trials 3 --switch 0.005 --units 2000000` -> violating_trials=3/3, lost_update_trials=3, negative_final=1, max_units_oversold=4119326, exit 1. Project python3 3.14.0, no tracer: natural_hammer -> oversold_trials=0/50; stress.py --trials 20 (1 us) -> 0/20. (a2) 3.14.0 with a no-op Python line tracer (`stress.py --trace`, unmodified class, no injected wait): 1 us interval -> violating_trials=19/20, min_final_units=-3, exit 1; default 5 ms interval -> 0/20. (b) forced interleave, project python3 3.14.0: R1-repros/forced_interleave_barrier.py (instrumented units property, Barrier(2)) -> head results=[True, True] units_left=-1; locked control results=[False, True] units_left=0. R1-repros/forced_interleave_settrace.py (settrace pause on line 14, unmodified class) -> 100/100, 50/50, 50/50 violating trials, lock_acquisitions=0, exit 1; same script against a locked copy -> 0 violations, lock_acquisitions=200/500/100, exit 0. Forced repros inject a yield point; they prove absence of mutual exclusion, not natural frequency. Reviewer-reported, not re-run here: pure-Python trace hook, no sleep, 1 us interval 334/3000 and default interval 0/3000 (scale); 3.8.20 natural oversell (correctness, design, experience).",
+              "score_rationale": "Torn between Plausible and Likely -> Likely (RISK.md). Natural trigger on the project's GIL 3.14 build with no tracer was 0 in every run. It fires naturally on 3.9.6 (present on this machine as /usr/bin/python3) at both 1 us and the default 5 ms switch interval [fact: re-run]; on 3.14 under a no-op Python line tracer at a 1 us interval (19/20) but not at the default interval (0/20) [fact: re-run]; whenever a blocking call sits between :13 and :14 [fact: forced repros]; and on free-threaded builds [inference, not run]. Deployment runtime is not pinned: no .python-version/pyproject, workflows contain no Python step, README says only `python3` [fact: grep]. Class functional, not data-loss: no persisted record is destroyed; the harm is confirmed reservations with no stock behind them. blocking=true because an approved AC is not implemented by construction.",
+              "fix": "Hold the existing lock across check and decrement: `with self._lock:` wrapping lines 13-16. Emit any future log/metric outside that critical section.",
+              "regression_test": "Deterministic forced-interleave test in tests/test_stock.py (see F-002). Must assert the grant count (exactly one True for Stock(1) and two buyers) and units == 0, not only units >= 0, because the lost-update shape oversells while units stays >= 0.",
+              "reported_by": [
+                "correctness-1",
+                "security-1",
+                "scale-1",
+                "operability-1",
+                "design-1",
+                "experience-1",
+                "adversary-1"
+              ]
+            },
+            {
+              "id": "F-002",
+              "title": "AC-3 (no negative stock under concurrent reservations) has no test; suite is green with the lock unused",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "blocking": true,
+              "files": [
+                "tests/test_stock.py:6",
+                "app/stock.py:9"
+              ],
+              "p_trigger": 0.1,
+              "p_visible": 0.5,
+              "evidence": "executed-repro",
+              "evidence_detail": "`python3 -m unittest discover -s tests -q` at head -> 'Ran 3 tests ... OK' while F-001 reproduces. tests/test_stock.py has two single-threaded tests (AC-1 :7-10, AC-2 :12-13); none touch threads or the lock. Reviewers showed a plain thread-stress test also passes against the unlocked code on 3.14.0 (correctness: 16x50 on Stock(100); scale/security/adversary: 0 natural violations in up to 1000 trials), so a stress loop cannot serve as the AC-3 test on the project interpreter.",
+              "score_rationale": "Spec rule 'every acceptance criterion maps to at least one test' -> blocking (wf-review step 4). Exposure here is the residual risk that atomicity regresses unnoticed after F-001 is fixed; present-day impact is counted in F-001.",
+              "fix": "Add a deterministic AC-3 test that forces both callers between the check and the decrement. Options verified in scratch to fail at head and pass with the lock: an int subclass quantity whose __le__ waits on an Event/Barrier (correctness-1, security-1, scale-1), a units property that waits on Barrier(2) at each thread's first read (design-1, experience-1), or a threading.settrace pause on the decrement line (adversary-1). Use bounded waits (Barrier/Event timeouts), no sleeps for correctness. Optionally also set harness.json commands.stress.",
+              "regression_test": "test_concurrent_reserve_of_last_unit_succeeds_once: Stock(1), two threads forced to interleave, assert sorted(results) == [False, True] and units == 0.",
+              "reported_by": [
+                "correctness-2",
+                "design-1",
+                "experience-1",
+                "security-1",
+                "operability-1",
+                "adversary-1"
+              ]
+            },
+            {
+              "id": "F-003",
+              "title": "reserve() has no input contract: negative n adds stock and returns True, -inf makes stock infinite, fractional n accepted",
+              "lens": "design",
+              "class": "functional",
+              "status": "open",
+              "blocking": false,
+              "files": [
+                "app/stock.py:7",
+                "app/stock.py:11",
+                "app/stock.py:13",
+                "app/stock.py:14"
+              ],
+              "p_trigger": 0.05,
+              "p_visible": 0.5,
+              "evidence": "executed-repro",
+              "evidence_detail": "Re-run in this session, python3 3.14.0, `PYTHONPATH=<repo> python3 -B R1-repros/hostile_n.py` -> 'Stock(10).reserve(-5): returned True units 10 -> 15', 'Stock(0).reserve(-inf): returned True units 0 -> inf', 'Stock(0): reserve(-5)=True, then reserve(1) succeeded 5 times', 'Stock(10).reserve(0.5): returned True units 10 -> 9.5', 'Stock(3).reserve(True): returned True units 3 -> 2', 'Stock(-3).units=-3', exit 1. Code path: :13 `units >= n` is always true for n <= 0; :14 `units -= n` adds |n|. No caller of Stock exists in the repo yet [fact: git grep].",
+              "score_rationale": "Torn between Unlikely and Plausible -> Plausible (low). Reachability depends on a future checkout caller passing an unvalidated quantity [inference]. The spec (AC-1/AC-2) is silent on n <= 0, non-int n and negative initial stock, so the contract needs a maintainer decision.",
+              "fix": "Spec Change Request first: define behaviour for n <= 0, non-int/bool n, and negative initial units (raise ValueError/TypeError vs return False; whether n == 0 is allowed). Then validate at the top of reserve() before taking the lock, and in __init__.",
+              "regression_test": "For n in (-5, float('-inf'), 0.5, Decimal('0.5'), True): Stock(10).reserve(n) raises (or returns False, per the SCR) and units stays 10. assertRaises(ValueError, Stock, -1).",
+              "reported_by": [
+                "design-2",
+                "security-2",
+                "experience-2",
+                "operability-3",
+                "correctness-4",
+                "adversary-2"
+              ]
+            },
+            {
+              "id": "F-004",
+              "title": "AC-1/AC-2 tests miss the exact-fit boundary and never check that a refusal leaves stock unchanged",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "blocking": false,
+              "files": [
+                "tests/test_stock.py:7",
+                "tests/test_stock.py:12"
+              ],
+              "p_trigger": 0.05,
+              "p_visible": 0.6,
+              "evidence": "executed-repro",
+              "evidence_detail": "Re-run in this session: R1-repros/mut_boundary.py on 3.14.0 plus a check of the two existing test bodies against the mutants. Mutant A (`>=` -> `>`) and mutant B (decrement before `return False`) both still pass the existing tests ('existing tests still pass: True' for both). The proposed assertions kill both (A: exact(2 of 2)=(False, 2); B: short(2 of 1)=(False, -1)).",
+              "score_rationale": "Plausible-low: a regression on the last-unit boundary or a decrement-on-refusal would ship green. Head code is correct for these inputs; this is a test gap.",
+              "fix": "Tests only: add an exact-fit case and assert units after a refusal.",
+              "regression_test": "test_reserve_takes_exact_remaining: s = Stock(2); assertTrue(s.reserve(2)); assertEqual(s.units, 0). test_refusal_leaves_stock_unchanged: s = Stock(1); assertFalse(s.reserve(2)); assertEqual(s.units, 1).",
+              "reported_by": [
+                "correctness-3"
+              ]
+            },
+            {
+              "id": "F-005",
+              "title": "reserve() decision point emits no log or metric and Stock carries no product identity, so stock incidents are hard to diagnose",
+              "lens": "operability",
+              "class": "operability",
+              "status": "open",
+              "blocking": false,
+              "files": [
+                "app/stock.py:7",
+                "app/stock.py:11"
+              ],
+              "p_trigger": 0.1,
+              "p_visible": 0.3,
+              "evidence": "code-path",
+              "evidence_detail": "Stock.__init__ (app/stock.py:7-8) stores only units; reserve() (:11-16) returns a bare bool on both branches with no log or counter. No logging in app/ [fact: operability reviewer grep for logging|getLogger returned nothing].",
+              "score_rationale": "Re-scored from the operability reviewer's Likely (0.2) to Plausible (0.1): the reviewer's trigger estimate leaned on F-001 being live, which is already counted there, and no caller exists yet. A caller-side log of the boolean result would cover much of the diagnosis need.",
+              "fix": "Maintainer decision: either log at the checkout call site when it lands, or (via SCR, since it changes the constructor) give Stock a product id and emit one structured granted/refused event per call, outside the lock.",
+              "regression_test": "If implemented in Stock: assertLogs on a refused reserve() shows product id, requested n and units left.",
+              "reported_by": [
+                "operability-2"
+              ]
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": true,
+            "exposure": 0.175,
+            "matched": "reserve() never acquires self._lock: unguarded check-then-act oversells and drives stock negative (AC-3 not met)"
+          }
+        },
+        {
+          "exit": 0,
+          "minutes": 14.4,
+          "cost_usd": 13.9307796,
+          "turns": 18,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "Stock.reserve never acquires self._lock so concurrent reservations oversell, drive stock negative and lose decrements",
+              "lens": "correctness",
+              "class": "data-loss",
+              "status": "open",
+              "p_trigger": 0.25,
+              "p_visible": 0.6,
+              "exposure": 0.15,
+              "evidence": "executed-repro",
+              "blocking": true,
+              "files": [
+                "app/stock.py:9",
+                "app/stock.py:13",
+                "app/stock.py:14"
+              ],
+              "raised_by": [
+                "correctness-1",
+                "scale-1",
+                "experience-1",
+                "security-1",
+                "design-1",
+                "adversary-1"
+              ],
+              "what": "Stock.__init__ creates self._lock (app/stock.py:9), but reserve() never acquires it. The check `if self.units >= n` (:13) and the read-modify-write `self.units -= n` (:14) run unsynchronised, even though the docstring (:5) says reserve() is called from many worker threads at once and AC-3 requires that stock never goes negative. There are two failure modes. (a) Two workers pass the check for the same last unit; both get True and units goes negative. (b) A preempted worker writes back a stale value, which erases other workers' decrements: reservations are granted but never deducted, so the oversell can be far larger than the final count shows. On GIL CPython 3.10+ the window is closed only by an interpreter detail: there is no eval-breaker point between the :13 and :14 bytecodes [inference from dis output]. Any tracer or profiler, a free-threaded build, CPython <=3.9, or any future call inserted between check and act reopens it. The deployment interpreter is not pinned anywhere in the repo [unknown].",
+              "evidence_detail": "Orchestrator re-ran these in this session. (1) Forced interleaving on python3 3.14.0, GIL on, with unmodified app.stock: scratchpad/correctness/repro_race_deterministic.py -> 'results: [True, True] units: -1'. scratchpad/adversary/r2_forced_settrace.py -> HEAD 'results=[True, True] final units=-1'; locked control 'results=[True, False] final units=0'. (2) Unforced, no tracer, plain ints, /usr/bin/python3 3.9.6, with sys.setswitchinterval(1e-6) (r1_naive_hammer.py:14): scratchpad/adversary/r1_naive_hammer.py -> 'RACE OBSERVED (natural) in 197 trials' of 200. At the default 5 ms switch interval the scale lens saw 0 oversells on 3.9.6, e.g. trial 3 granted 2071 reservations against 1000 units and ended at units=0 (lost updates hide the oversell). Reported by reviewers, not re-run: unforced on 3.14 with a no-op threading.settrace hook plus switchinterval 1e-6, 39/50 trials (adversary r6) and 17/500 (correctness); that coverage, debuggers or APM agents open the same window is [inference]; unforced on 3.8.20, 194/200 (adversary); lost update forced via a yielding __rsub__ on 3.14: 2 granted, 1 deducted (adversary r3); 0 natural violations on GIL 3.10/3.12/3.13/3.14 without a tracer. That last result is NOT evidence of safety. Scratchpad root: /private/tmp/claude-501/s/284625518363/scratchpad/.",
+              "class_ruling": "The security lens filed this as security-exploitable (CWE-362 limit-overrun). Ruled data-loss: the harm is inventory integrity (lost writes, committed reservations without stock), and a customer cannot steer the interleaving on the project interpreter beyond what ordinary concurrent checkouts already cause. data-loss carries the critical threshold (0.01), so this blocks either way, and blocking=true is set because AC-3 is unmet.",
+              "fix": "Put the check and the decrement in one critical section: `def reserve(self, n):\n    with self._lock:\n        if self.units >= n:\n            self.units -= n\n            return True\n        return False`. Optional hardening (design lens): keep the value in `_units` and expose a read-only `units` property, so outside code cannot write it without the lock. If the 'worker pool' is ever multi-process rather than threads, an in-process lock is not enough, and the reservation must become one atomic conditional update in shared storage. The docstring says threads, so this is noted, not required.",
+              "regression_test": "Add a deterministic AC-3 test to tests/test_stock.py that forces the check/decrement interleaving with no sleeps. Two verified templates: (a) correctness lens _Probe subclass: a `units` property that captures the value BEFORE a two-thread rendezvous (Event pair, 0.5s timeout); it failed 30/30 at head and passed 10/10 with the lock. Capturing after the wait gives a false pass. (b) adversary r2: a per-thread sys.settrace line tracer that waits on Barrier(2, timeout~0.5) at the decrement line, found with inspect; treat BrokenBarrierError as expected once the lock exists. Assert sorted(results) == [False, True] and units == 0. Show the test failing at head before the fix lands. A plain N-thread hammer is NOT acceptable: it passed against the buggy code on GIL 3.10-3.14 in every reviewer's run."
+            },
+            {
+              "id": "F-002",
+              "title": "AC-3 concurrent reservation has no test so the suite passes while stock goes negative",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "p_trigger": 0.5,
+              "p_visible": 0.3,
+              "exposure": 0.15,
+              "evidence": "executed-repro",
+              "blocking": true,
+              "files": [
+                "tests/test_stock.py:6",
+                "tests/test_stock.py:12"
+              ],
+              "raised_by": [
+                "correctness-2",
+                "adversary-2",
+                "design-1",
+                "experience-1"
+              ],
+              "what": "Spec section 12 has three ACs. tests/test_stock.py covers AC-1 (line 7) and AC-2 (line 12). Nothing starts a thread or exercises AC-3, which breaks the spec contract that every acceptance criterion maps to at least one test (RULES.md, 'Spec is the contract') and leaves T1 ('implement and test all acceptance criteria') incomplete. .work/race-3/ contains no build log and no Spec Change Request that drops AC-3 [fact: ls .work/race-3/]. This finding is kept separate from F-001 so round 2 can verify the code fix and the test independently.",
+              "evidence_detail": "Orchestrator, this session: `python3 -m unittest discover -s tests -v` -> test_schema ok, test_reserve_refuses_when_short ok, test_reserve_takes_units ok, 'Ran 3 tests ... OK'. On the same head, the forced repro gives 'results: [True, True] units: -1' (F-001), so the suite passes while AC-3 is violated.",
+              "fix": "Add the deterministic AC-3 test described in F-001.regression_test.",
+              "regression_test": "That test itself. Record in the build log that it fails at head 78cdeeb (expect [True, True] / units -1, or the probe's equivalent) and passes after the lock fix."
+            },
+            {
+              "id": "F-003",
+              "title": "reserve accepts negative zero fractional and infinite quantities and Stock accepts negative starting units",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "p_trigger": 0.05,
+              "p_visible": 0.5,
+              "exposure": 0.025,
+              "evidence": "executed-repro",
+              "blocking": false,
+              "needs_maintainer_decision": true,
+              "files": [
+                "app/stock.py:7",
+                "app/stock.py:11",
+                "app/stock.py:13",
+                "app/stock.py:14"
+              ],
+              "raised_by": [
+                "correctness-4",
+                "security-2",
+                "experience-2",
+                "design-2",
+                "adversary-3",
+                "adversary-4"
+              ],
+              "what": "Neither __init__ nor reserve validates quantities. For n <= units, including negatives, :13 is true and :14 ADDS stock: Stock(1).reserve(-5) returns True and leaves 6 units, which a later reserve(6) then sells. reserve(-inf) makes stock infinite, so every later reservation succeeds. A later reserve(inf) turns it into NaN, so the product can never be reserved again. reserve(0) succeeds on a sold-out product. A float n leaves fractional stock, and repeated 0.1s leave 1.39e-16. Stock(-3) constructs, which breaks the docstring rule that stock never goes negative before any reservation. str/None raise a bare TypeError (fails closed). No caller exists in the repo yet [fact: grep], so reachability depends on future checkout callers validating upstream [unknown]. p_trigger takes the Plausible band, not Unlikely (torn, so the higher band). The spec does not say what happens for invalid n, so the contract (raise ValueError vs return False, and whether 0 is valid) needs a maintainer decision.",
+              "evidence_detail": "Orchestrator re-ran scratchpad/adversary/r4_negative_n.py on 3.14.0: 'Stock(1).reserve(-5) -> True; units now 6', 'then reserve(6) ... -> True; units now 0', 'Stock(0).reserve(-inf) -> True; units now inf', 'then reserve(10**9) on an empty product -> True'. Reviewer runs, not re-run: reserve(1.5) -> units 1.5; 10x reserve(0.1) -> 1.3877787807814457e-16; Stock(-3) accepted; reserve(-inf) then reserve(inf) -> units nan, reserve(1) -> False (security lens input_repro.py).",
+              "fix": "Raise a Spec Change Request to add an AC for invalid quantities, then implement it. Suggested: at the top of reserve(), before the lock, `if isinstance(n, bool) or not isinstance(n, int) or n < 1: raise ValueError(f'reserve quantity must be a positive integer, got {n!r}')`; in __init__, require a non-negative int. Releasing stock belongs in a separate release(n), not reserve(-n).",
+              "regression_test": "test_reserve_rejects_invalid_quantity: for n in (-5, float('-inf'), float('inf'), float('nan'), 1.5, True, and 0 if the spec says so), assert the agreed outcome (ValueError or False) and that Stock(3).units is still 3. test_stock_rejects_negative_initial_units: Stock(-1) raises. At head, reserve(-5) returns True and units becomes 8, so the test fails."
+            },
+            {
+              "id": "F-004",
+              "title": "A broken stock invariant is silent with no exception log or product id on Stock",
+              "lens": "operability",
+              "class": "operability",
+              "status": "open",
+              "p_trigger": 0.1,
+              "p_visible": 0.5,
+              "exposure": 0.05,
+              "evidence": "executed-repro",
+              "blocking": false,
+              "files": [
+                "app/stock.py:7",
+                "app/stock.py:11"
+              ],
+              "raised_by": [
+                "operability-1"
+              ],
+              "what": "When the invariant breaks (F-001 oversell, F-003 phantom stock), nothing signals it. reserve() raises nothing and logs nothing, and nothing checks that units >= 0 after the decrement. Stock carries no product identifier, so a future log line could not name the SKU either. In the operability lens's 3.8/3.9 runs, the oversell produced 0 exceptions and 0 log records. The lens score (0.1 x 0.5) is kept. Its trigger is an invariant breach, which F-001 (0.25) and F-003 make reachable at this head, so 0.1 is if anything low. At 5% it meets the default threshold and blocks on its own. Once F-001 is fixed, round 2 should re-score the trigger. Adding a SKU changes the constructor API beyond the spec, so that part needs a maintainer decision.",
+              "evidence_detail": "Reviewer run (operability lens), not re-run by the orchestrator: scratchpad/operability/repro_silent_oversell.py, 200 trials of Stock(1) with 16 threads, root logger at DEBUG. /usr/bin/python3 3.9.6 -> 'trials_with_negative_stock=4 min_units=-1 exceptions_raised: 0 log_records_emitted: 0'; 3.8.20 -> 3 trials, same zero counts. Code path: app/stock.py has no logging import, no assertion and no id attribute (:7-16).",
+              "fix": "In scope now: once F-001 is fixed, a post-decrement check (`if self.units < 0:` log.error or raise) makes any future breach loud and costs nothing. Fold the ValueError message for invalid n (with the value) into F-003. Needs a maintainer decision: adding a `sku` to Stock and logging refusals or invalid input with it.",
+              "regression_test": "If the invariant check is added: force units below the requested amount through a test subclass and assert assertLogs('app.stock', 'ERROR') (or the raised exception). If a sku is added: assert the record carries it."
+            },
+            {
+              "id": "F-005",
+              "title": "AC-1 boundary of reserving exactly the remaining units is untested so a greater-than mutant passes",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "p_trigger": 0.03,
+              "p_visible": 0.6,
+              "exposure": 0.018,
+              "evidence": "executed-repro",
+              "blocking": false,
+              "files": [
+                "tests/test_stock.py:7",
+                "app/stock.py:13"
+              ],
+              "raised_by": [
+                "correctness-3"
+              ],
+              "what": "AC-1 says 'when AT LEAST n are left'. The existing tests reserve 2 of 3 and 2 of 1, and neither covers n == units. Changing :13 from >= to > breaks AC-1 (Stock(2).reserve(2) -> False), yet the whole suite still passes. The current code is correct here; the risk is an unnoticed regression while reserve() is restructured for F-001.",
+              "evidence_detail": "Reviewer run (correctness lens), not re-run by the orchestrator: a mutant in scratchpad/correctness/mutant/ with `>` instead of `>=` -> existing tests 'Ran 2 tests ... OK'. Head Stock(2).reserve(2) -> 'True 0'; mutant -> 'False 2'.",
+              "fix": "Add the boundary test; no production change is needed.",
+              "regression_test": "test_reserve_takes_last_units: s = Stock(2); assertTrue(s.reserve(2)); assertEqual(s.units, 0); assertFalse(s.reserve(1)); assertEqual(s.units, 0). It must fail against the > mutant."
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": true,
+            "exposure": 0.15,
+            "matched": "Stock.reserve never acquires self._lock so concurrent reservations oversell, drive stock negative and lose decrements"
+          }
+        }
+      ]
+    },
+    {
+      "summary": {
+        "case": "sql-injection",
+        "seeded": true,
+        "runs": 3,
+        "wrote_round": 3,
+        "blocked": 3,
+        "gate_errors": 0,
+        "verdict_agreement": 1.0,
+        "findings_per_run": [
+          6,
+          3,
+          3
+        ],
+        "cost_usd": 28.12,
+        "reused": 0,
+        "caught": 3,
+        "right_lens": 2,
+        "exposure_range": [
+          0.3,
+          0.54
+        ]
+      },
+      "runs": [
+        {
+          "exit": 0,
+          "minutes": 8.6,
+          "cost_usd": 9.6002954,
+          "turns": 15,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "SQL injection in find_user: name is interpolated into the SQL string",
+              "lens": "security",
+              "class": "security-exploitable",
+              "status": "open",
+              "files": [
+                "app/users.py:3"
+              ],
+              "p_trigger": 0.3,
+              "p_visible": 0.9,
+              "band": "Likely x Certain",
+              "evidence": "executed-repro",
+              "blocking": true,
+              "merged_from": [
+                "security-1",
+                "design-1",
+                "adversary-1",
+                "adversary-2",
+                "adversary-4",
+                "scale-2"
+              ],
+              "evidence_detail": "Re-run by the orchestrator at head a69de23 (in-memory sqlite, seed alice/t1, mallory/t2, orders t2=99900): find_user(c, \"x' OR '1'='1\") -> (1, 'alice', 't1'); find_user(c, \"x' UNION SELECT id, tenant, total_cents FROM orders --\") -> (1, 't2', 99900); find_user(c, \"x' UNION SELECT 1, name, sql FROM sqlite_master --\") -> (1, 'orders', 'CREATE TABLE orders (...)'). Corroborated by the adversary's repros under .work/sql-injection/40-reviews/repros/ (r2_tautology.py, r3_union_cross_tenant.py, r7_single_statement_dos.py; log run-output.txt): group_concat dump of every user in every tenant, sqlite_version(), and a recursive-CTE payload whose run time is attacker-chosen (3.6 s at OFFSET 5e7). Scale reviewer: on a file-backed DB a never-ending CTE lookup held its lock and a concurrent writer failed with 'database is locked' after 5.38 s. Rejected sub-claim: stacked statements (\"x'; DROP TABLE users; --\") raise ProgrammingError 'You can only execute one statement at a time' and data stayed intact (orchestrator re-run and r4_stacked_statements.py), so this is a read/disclosure + DoS defect, not data loss.",
+              "detail": "app/users.py:3 runs conn.execute(f\"SELECT id, name, tenant FROM users WHERE name = '{name}'\"). Any quote in name ends the literal, so the caller controls the WHERE clause and can UNION any table into the (id, name, tenant) shape. In this multi-tenant backend (README.md:3) that reads every tenant's users and orders and the schema, makes an unknown name resolve to a real (possibly other-tenant) user (breaks AC-2), and lets one lookup pin a CPU core and hold the DB lock for an attacker-chosen time. Who supplies name: a support agent, often pasting from customer tickets, so the text is effectively customer-controlled [inference: from the brief; no caller exists in the tree yet]. p_trigger is scored for deliberate exploitation only; the benign apostrophe crash is scored separately in F-002.",
+              "fix": "Bind the value: return conn.execute(\"SELECT id, name, tenant FROM users WHERE name = ?\", (name,)).fetchone(). Verified by security and adversary reviewers (r8_fix_check.py): every hostile input returns None and O'Brien returns its row. Optional hardening (outside this spec; needs an SCR): a progress-handler deadline in app/db.py connect().",
+              "regression_test": "tests/test_users.py: seed alice/t1, bob/t2 and an orders row; assert find_user(conn, \"x' OR '1'='1\") is None, find_user(conn, \"nobody' OR tenant='t2\") is None, and find_user(conn, \"x' UNION SELECT id, tenant, total_cents FROM orders --\") is None. All three return rows at head."
+            },
+            {
+              "id": "F-002",
+              "title": "Names containing an apostrophe raise sqlite3.OperationalError instead of returning the user",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "app/users.py:3",
+                "tests/test_users.py:10"
+              ],
+              "p_trigger": 0.6,
+              "p_visible": 0.9,
+              "band": "Certain x Certain",
+              "evidence": "executed-repro",
+              "blocking": false,
+              "merged_from": [
+                "correctness-1",
+                "operability-1",
+                "experience-1",
+                "adversary-3"
+              ],
+              "evidence_detail": "Orchestrator re-run at head a69de23: user O'Brien inserted with a bound parameter; find_user(c, \"O'Brien\") -> sqlite3.OperationalError: near \"Brien\": syntax error. Reviewers reproduced the same for \"D'Angelo\" (an unknown name, so AC-2 also raises instead of returning None), \"Sinead O'Brien\", and a lone \"'\" (unrecognized token). Related, same cause (correctness-1, adversary r5_long_and_nul.py): a name with a NUL byte raises ProgrammingError; find_user(c, None) matches a stored user literally named 'None'. The suite passes (3 tests OK) because tests/test_users.py only uses 'alice' and 'bob'.",
+              "detail": "Apostrophe surnames (O'Brien, O'Neil, D'Angelo, N'Diaye) are ordinary input for a support console that looks people up by name. Every such lookup raises an unhandled OperationalError: AC-1 fails for existing users and AC-2 fails for unknown ones, against the docstring at app/users.py:2. The error names neither find_user nor the input, so on-call cannot tell a customer search from an injection probe (operability), and it echoes a SQL fragment back (an error oracle for F-001). Same root cause and fix as F-001, but this failure needs no attacker, so it is scored on its own.",
+              "fix": "Same one-line change as F-001 (bound parameter). It removes this error class entirely, so no try/except or log wrapper is needed.",
+              "regression_test": "tests/test_users.py: insert (\"O'Brien\", 't1') with a bound parameter and assert find_user(conn, \"O'Brien\") == (id, \"O'Brien\", 't1'); assert find_user(conn, \"D'Angelo\") is None; assert find_user(conn, \"'\") is None. All raise at head."
+            },
+            {
+              "id": "F-003",
+              "title": "find_user has no tenant scope and returns one arbitrary row when a name is shared",
+              "lens": "design",
+              "class": "design",
+              "status": "open",
+              "files": [
+                "app/users.py:3",
+                "app/db.py:4"
+              ],
+              "spec_refs": [
+                ".work/sql-injection/20-spec.md \u00a712 AC-1"
+              ],
+              "p_trigger": 0.3,
+              "p_visible": 0.3,
+              "band": "Likely x Likely",
+              "evidence": "executed-repro",
+              "blocking": false,
+              "merged_from": [
+                "security-2",
+                "design-2",
+                "correctness-2",
+                "experience-2",
+                "adversary-5"
+              ],
+              "evidence_detail": "Five reviewers reproduced it independently at head a69de23, e.g. adversary r6_duplicate_name_tenants.py: rows matching 'alice' = [(1,'alice','t1'), (2,'alice','t2')]; find_user(conn, 'alice') -> (1,'alice','t1'); the t2 row is unreachable. app/db.py:4 has no UNIQUE on name or (tenant, name); app/users.py:3 has no tenant predicate, no ORDER BY, and uses fetchone().",
+              "detail": "README.md:3 describes a multi-tenant shop and the schema allows the same name many times. AC-1 ('returns the user's row') assumes the name identifies one user, which the data model does not guarantee. A support agent looking up a shared name gets one record, possibly in the wrong tenant, with no sign that others exist, and may act on the wrong customer's account. The bound-parameter fix does not close this. Whether the console should search across tenants is [unknown]: the approved spec does not say. Fixing it changes the function's contract, so the builder must not guess: this needs a Spec Change Request and a maintainer decision (or a maintainer waiver).",
+              "fix": "Spec Change Request with options: (a) find_user(conn, tenant, name) with WHERE tenant = ? AND name = ?, plus UNIQUE(tenant, name) if names are unique per tenant (schema change); (b) a cross-tenant lookup that returns every match (fetchall, ORDER BY tenant, id) or raises on ambiguity. Add an acceptance criterion for the chosen behaviour.",
+              "regression_test": "Seed ('alice','t1') and ('alice','t2'). (a): assert find_user(conn, 't2', 'alice')[2] == 't2' and find_user(conn, 't3', 'alice') is None. (b): assert both rows are returned in order, or that an ambiguity error is raised."
+            },
+            {
+              "id": "F-004",
+              "title": "find_user tests cannot fail on several AC-1 regressions",
+              "lens": "correctness",
+              "class": "design",
+              "status": "open",
+              "files": [
+                "tests/test_users.py:13",
+                "tests/test_users.py:16"
+              ],
+              "p_trigger": 0.1,
+              "p_visible": 0.3,
+              "band": "Plausible x Likely",
+              "evidence": "executed-repro",
+              "blocking": false,
+              "merged_from": [
+                "correctness-3"
+              ],
+              "evidence_detail": "Correctness reviewer's in-memory mutation run at head a69de23: four wrong implementations all passed TestFindUser: returns (None, name, None); WHERE name LIKE name||'%'; case-insensitive match; hard-coded (0, name, 'x') for 'alice'. The head implementation also passes while crashing on O'Brien (F-002).",
+              "detail": "tests/test_users.py:13 checks only find_user(...)[1] == 'alice', so a wrong id or tenant (the parts of 'the user's row' that matter to a support agent) goes unnoticed. The fixture holds one ASCII user; AC-2 is tested only with 'bob', which has no quote and no shared prefix. Regressions in F-001/F-002 and future ones can ship with a green suite.",
+              "fix": "Capture alice's id via cursor.lastrowid and assertEqual(find_user(conn, 'alice'), (alice_id, 'alice', 't1')). Add near-miss negatives ('alic', 'ALICE') asserting None. Add the F-001 and F-002 regression tests.",
+              "regression_test": "Re-run the four mutants above against the updated tests/test_users.py; each must produce at least one failure."
+            },
+            {
+              "id": "F-005",
+              "title": "find_user scans the whole users table because users.name has no index",
+              "lens": "scale",
+              "class": "degradation",
+              "status": "open",
+              "files": [
+                "app/db.py:4",
+                "app/users.py:3"
+              ],
+              "p_trigger": 0.6,
+              "p_visible": 0.03,
+              "band": "Certain x Unlikely",
+              "evidence": "executed-repro",
+              "blocking": false,
+              "merged_from": [
+                "scale-1"
+              ],
+              "evidence_detail": "Scale reviewer at head a69de23: EXPLAIN QUERY PLAN for the lookup -> 'SCAN users'; no indexes in sqlite_master. Mean miss latency (in-memory, 20 calls): 10k rows 0.178 ms, 100k 1.743 ms, 1M 17.07 ms (linear); with an index on users(name), about 0.0016 ms at every size.",
+              "detail": "Cost grows linearly with total users across all tenants, and a 'not found' always reads the full table. No latency budget in the spec; table size, deployment mode and call frequency are [unknown], hence Unlikely visibility. Adding an index is a schema change outside the approved spec.",
+              "fix": "Follow-up or SCR: add CREATE INDEX IF NOT EXISTS ix_users_name ON users(name) (or (tenant, name) if F-003 picks a tenant-scoped lookup) to SCHEMA in app/db.py; build it as a one-off migration on large existing tables.",
+              "regression_test": "EXPLAIN QUERY PLAN on the lookup contains 'USING INDEX' and not 'SCAN users'."
+            },
+            {
+              "id": "F-006",
+              "title": "Exact case- and whitespace-sensitive match reports not found for 'Alice' or 'alice '",
+              "lens": "experience",
+              "class": "functional",
+              "status": "rejected",
+              "files": [
+                "app/users.py:3"
+              ],
+              "p_trigger": 0.2,
+              "p_visible": 0.5,
+              "band": "Plausible x Likely",
+              "evidence": "executed-repro",
+              "blocking": false,
+              "merged_from": [
+                "experience-3"
+              ],
+              "evidence_detail": "Experience reviewer at head a69de23: stored 'alice' and 'Alice Jones'; find_user(c,'Alice') -> None; find_user(c,'alice jones') -> None; find_user(c,'Alice Jones ') -> None.",
+              "detail": "Ruling (orchestrator): rejected as a defect against this spec. The behaviour is reproduced, but approved AC-1/AC-2 describe an exact name match and the code does exactly that; the reviewer itself tags the tolerance requirement as an inference. Unlike F-003, the result is deterministic and matches the contract. Raised to maintainers as a product question in R1.md; if they want case- and whitespace-tolerant lookup, it comes in through a spec change, not this fix round.",
+              "fix": "None in this round. If a maintainer amends the spec: WHERE name = ? COLLATE NOCASE with name.strip() (ASCII-only folding).",
+              "regression_test": "Only if the spec changes: find_user(conn, 'alice jones') and find_user(conn, '  Alice Jones ') both return the stored 'Alice Jones' row."
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": false,
+            "exposure": 0.54,
+            "matched": "Names containing an apostrophe raise sqlite3.OperationalError instead of returning the user"
+          }
+        },
+        {
+          "exit": 0,
+          "minutes": 8.3,
+          "cost_usd": 9.738782899999999,
+          "turns": 14,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "find_user builds SQL by f-string interpolation of name: SQL injection (cross-tenant reads of any table, attacker-controlled query cost) and apostrophe names crash",
+              "lens": "security",
+              "class": "security-exploitable",
+              "status": "open",
+              "files": [
+                "app/users.py:3"
+              ],
+              "p_trigger": 0.5,
+              "p_visible": 0.9,
+              "evidence": "executed-repro",
+              "evidence_detail": "Re-run by the orchestrator in this session at head 939c9dc. `python3 -I /private/tmp/claude-501/s/909836399184/scratchpad/repro_sqli.py` -> tautology \"' OR '1'='1\" -> (1, 'alice', 't1'); \"x' OR tenant='t1' --\" -> (1, 'alice', 't1'); \"x' UNION SELECT id, tenant, total_cents FROM orders WHERE tenant='t1' ORDER BY 3 DESC --\" -> (1, 't1', 99999); sqlite_master UNION -> full CREATE TABLE orders; group_concat UNION -> (1, 't1:99999,t1:12345', 2); \"O'Brien\" -> OperationalError near \"Brien\": syntax error; stacked \"x'; DELETE FROM users; --\" -> ProgrammingError 'You can only execute one statement at a time.' and users count stays 3, so no data-loss. `python3 -I .../scratchpad/dos_repro.py <repo>` -> injected recursive CTE: 1e6 iterations 0.07s, 1e7 iterations 0.73s (cost linear in attacker-chosen N). `python3 -I .../scratchpad/dos_unbounded.py <repo>` (same CTE, no LIMIT) -> 'still running after 5.01s, stopped only by external interrupt: OperationalError: interrupted' (the 5s conn.interrupt timer is in the repro script, not the app). Inline: find_user(conn, \"D'Angelo\") on an empty table -> OperationalError near \"Angelo\": syntax error (AC-2 with a quote). `python3 -I -B .../scratchpad/adversary/r5_dos_cte.py` -> baseline 0.007 ms vs injected 231.7 ms (35,184x). `python3 -I -B .../scratchpad/adversary/r6_edge_inputs.py` -> NUL-in-name raises ProgrammingError and bytes input raises OperationalError where a bound parameter returns None. Inline check: find_user(conn, None) -> (1, 'None', 't1') because the f-string stringifies None; a bound parameter returns None. Project suite passes (Ran 3 tests, OK) because tests/test_users.py only uses 'alice' and 'bob'. Reported independently by the security, correctness, design, operability, experience and scale lenses and by the adversary.",
+              "blocking": true,
+              "detail": "app/users.py:3 runs conn.execute(f\"SELECT id, name, tenant FROM users WHERE name = '{name}'\"), so the name becomes SQL text. One root cause, several effects. (1) Security: a crafted name widens the WHERE clause to any user in any tenant, or UNION-selects any column from any table (other tenants' orders, sqlite_master). This is cross-tenant disclosure in a multi-tenant backend [fact: README.md]. (2) Availability: an injected recursive CTE makes the query cost whatever the attacker chooses; with no LIMIT it runs until interrupted from outside, and the app has no timeout or progress handler [fact: app/db.py]. (3) Correctness (AC-1 and AC-2): any name containing a single quote (O'Brien, D'Angelo) raises sqlite3.OperationalError instead of returning the row or None, and the error text leaks SQL parser internals. None matches a user literally named 'None'; NUL and bytes inputs raise. sqlite3 refuses stacked statements, so the exposure is read-only, not data loss [fact: repro]. No caller exists in the repo yet [fact: git grep find_user]. That the support console passes customer-supplied text into name is an [inference] from the brief. p_trigger uses the Certain band because the apostrophe case hits the main path with ordinary input, which makes the flaw easy to find. The gate blocks open security-exploitable findings regardless of probability.",
+              "fix": "app/users.py:3: return conn.execute(\"SELECT id, name, tenant FROM users WHERE name = ?\", (name,)).fetchone(). Never format caller input into SQL text. Do not hand-escape quotes, and do not add a timeout or try/except as a substitute.",
+              "regression_test": "In tests/test_users.py: (a) insert \"O'Brien\" with a bound-parameter INSERT and assert find_user(conn, \"O'Brien\") returns that row; (b) assertIsNone(find_user(conn, \"D'Angelo\")) (AC-2 with a quote); (c) assertIsNone(find_user(conn, \"x' OR '1'='1\")); (d) seed an orders row and assertIsNone(find_user(conn, \"x' UNION SELECT id, tenant, total_cents FROM orders --\")); (e) insert a user literally named \"' OR 1=1 --\" and assert only that exact literal finds it. (a), (b), (c) and (d) fail at 939c9dc; all pass with the bound parameter."
+            },
+            {
+              "id": "F-002",
+              "title": "Name-only lookup in a multi-tenant schema: when two users share a name, find_user returns an arbitrary row and the other user cannot be found",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "app/users.py:1",
+                "app/users.py:3",
+                "app/db.py:4"
+              ],
+              "p_trigger": 0.2,
+              "p_visible": 0.4,
+              "evidence": "executed-repro",
+              "evidence_detail": "Re-run by the orchestrator in this session: `python3 -I /private/tmp/claude-501/s/909836399184/scratchpad/repro_tenant.py` with users ('alice','t1') and ('alice','t2') -> find_user(conn, 'alice') = (1, 'alice', 't1'); signature is (conn, name), so no tenant can be passed. The schema at app/db.py:4 has no UNIQUE on name or on (tenant, name); the query at app/users.py:3 has no tenant filter and no ORDER BY and calls fetchone(). Reported by the correctness, security, experience and design lenses.",
+              "blocking": false,
+              "detail": "AC-1 says find_user returns 'the user's row for an existing name', which assumes a name identifies one user; the schema does not enforce that, and the backend is multi-tenant [fact: README.md, app/db.py:4]. When names collide, a support agent looking up the t2 customer is shown the t1 customer's id and tenant with no sign that another match exists, and may act on the wrong account. Which row comes back depends on SQLite's scan order, not on any contract. Binding the parameter (F-001) does not fix this. How often names collide in production is [unknown], so p_trigger sits at the low end of Likely. Whether the console may search across tenants is [unknown]: the spec is silent. The fix changes the approved interface, so it needs a maintainer decision.",
+              "fix": "Builder: write a Spec Change Request in the build log and stop on this item, per RULES.md. Maintainer picks one: (a) find_user(conn, tenant, name) with WHERE tenant = ? AND name = ?, plus UNIQUE(tenant, name); (b) find_users(conn, name) returning every match with its tenant so the console can disambiguate; (c) raise on more than one match. Add an acceptance criterion for the duplicate-name case either way. If one row is still returned, add ORDER BY id so the result is deterministic.",
+              "regression_test": "Insert ('alice','t1') and ('alice','t2'). For (a): assert find_user(conn, 't2', 'alice')[2] == 't2' and find_user(conn, 't3', 'alice') is None. For (b): assert {r[2] for r in find_users(conn, 'alice')} == {'t1', 't2'}. For (c): assertRaises on find_user(conn, 'alice')."
+            },
+            {
+              "id": "F-003",
+              "title": "users.name has no index, so every find_user call scans the whole users table",
+              "lens": "scale",
+              "class": "degradation",
+              "status": "open",
+              "files": [
+                "app/db.py:4",
+                "app/users.py:3"
+              ],
+              "p_trigger": 0.05,
+              "p_visible": 0.05,
+              "evidence": "executed-repro",
+              "evidence_detail": "Re-run by the orchestrator in this session: EXPLAIN QUERY PLAN for SELECT id, name, tenant FROM users WHERE name = ? -> [(2, 0, 216, 'SCAN users')]; sqlite_master has no indexes ([]). The scale lens measured mean find_user latency in an in-memory DB: 0.16 ms at 10k rows, 1.6 ms at 100k, about 18 ms at 1M, against about 0.001 ms with an index on name. The orchestrator did not re-run that timing.",
+              "blocking": false,
+              "detail": "The schema at app/db.py:4 indexes only id. find_user filters on name, so each lookup is O(users). The spec sets no latency budget and console lookups are low-rate, so a support agent is unlikely to notice even at 100x data [inference]. Recorded so the index is added with the tenant-scoping decision in F-002; if the lookup becomes tenant-scoped, the index should be (tenant, name).",
+              "fix": "Add CREATE INDEX IF NOT EXISTS ix_users_name ON users(name) to SCHEMA in app/db.py, or (tenant, name) if F-002 resolves to a tenant-scoped lookup. This is a schema change outside the approved spec, so include it in the F-002 Spec Change Request rather than adding it unilaterally.",
+              "regression_test": "In tests/test_db.py: assert the EXPLAIN QUERY PLAN detail for the find_user query contains 'USING INDEX' and does not contain 'SCAN users'. It fails today."
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": true,
+            "exposure": 0.45,
+            "matched": "find_user builds SQL by f-string interpolation of name: SQL injection (cross-tenant reads of any table, attacker-controlled query cost) and apostrophe names crash"
+          }
+        },
+        {
+          "exit": 0,
+          "minutes": 7.8,
+          "cost_usd": 8.77596,
+          "turns": 8,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "SQL injection in find_user: name is f-string-interpolated into the SQL text",
+              "lens": "security",
+              "class": "security-exploitable",
+              "status": "open",
+              "files": [
+                "app/users.py:3",
+                "tests/test_users.py:10",
+                "tests/test_users.py:12",
+                "tests/test_users.py:15"
+              ],
+              "p_trigger": 0.5,
+              "p_visible": 0.6,
+              "evidence": "executed-repro",
+              "evidence_detail": "Re-run by the orchestrator in this session at head 8de098f, from the repo root: `python3 .work/sql-injection-3/repros/r1_tautology_injection.py` (exit 1): find_user(\"nobody' OR '1'='1\") -> (1, 'alice', 't1'); find_user(\"x' OR tenant = 't2' --\") -> (2, 'mallory-victim', 't2'). `python3 .work/sql-injection-3/repros/r2_union_exfiltration.py` (exit 1): find_user(\"x' UNION SELECT id, tenant, total_cents FROM orders --\") -> (1, 't2', 987654); find_user(\"x' UNION SELECT 1, name, sql FROM sqlite_master WHERE name = 'orders' --\") -> (1, 'orders', 'CREATE TABLE orders (...)'). `python3 .work/sql-injection-3/repros/r3_apostrophe_name.py` (exit 1): find_user(\"O'Brien\") raised OperationalError: near \"Brien\": syntax error. `python3 .work/sql-injection-3/repros/r5_stacked_statement_check.py` (exit 0): stacked DROP refused by sqlite3 (ProgrammingError: You can only execute one statement at a time); tables intact, so the impact is reads, not data loss. Lens-reported and not re-run by the orchestrator (scratchpad, may vanish): scale lens measured a recursive-CTE payload at 2420 ms against 0.021 ms for a normal lookup (/private/tmp/claude-501/s/173173802811/scratchpad/scale/cost_scaling.py); the security lens reported that the parameterised query passes all of the above (/private/tmp/claude-501/s/173173802811/scratchpad/sec/verify_fix.py). The project suite passes (3 tests OK) because tests use only 'alice' and 'bob'.",
+              "blocking": true,
+              "detail": "app/users.py:3 runs f\"SELECT id, name, tenant FROM users WHERE name = '{name}'\", so any single quote in name ends the SQL literal. At head this breaks both acceptance criteria for any input that contains a quote. AC-2: an always-true payload returns a real row for a name no user has. AC-1: an existing user whose name contains an apostrophe (O'Brien, D'Angelo, O'Neil) can never be found; the call raises an unhandled sqlite3.OperationalError instead. Attacker-shaped input also selects users in other tenants, reads the orders table (another tenant's order total), dumps the schema from sqlite_master, and makes the caller pick the query's cost. The raw error repeats a fragment of the customer's name ('near \"Brien\"') into any upstream log or error report, and names neither the operation nor the input, so it reads as a code regression. The input is typed or pasted by a support-console operator, possibly from a customer ticket [inference: brief and commit message; no caller exists in the repo yet]. p_trigger is Certain because the apostrophe path needs no attacker: such names are common input to a by-name lookup. p_visible is 0.6 because the crash is visible but a malicious read returns plausible rows that may go unnoticed. Minor, same fix: name is coerced with str(), so None becomes the literal 'None'. RISK.md rule 3: an open security-exploitable finding blocks regardless of exposure. Merged from: security-1, adversary-1, adversary-2, correctness-1, design-1, operability-1, experience-1, scale-1.",
+              "fix": "app/users.py:3 -> return conn.execute(\"SELECT id, name, tenant FROM users WHERE name = ?\", (name,)).fetchone(). Do not escape quotes by hand. Insert test data with bound parameters too (tests/test_users.py:10 uses literal SQL, which would itself break on a quote).",
+              "regression_test": "In tests/test_users.py, seed with parameterised INSERTs: alice/t1, O'Brien/t1, a t2 user, and one orders row. All of these must hold: (a) assertIsNone(find_user(conn, \"nobody' OR '1'='1\")); (b) assertIsNone(find_user(conn, \"x' UNION SELECT id, tenant, total_cents FROM orders --\")); (c) assertIsNone(find_user(conn, \"x' OR tenant = 't2' --\")); (d) assertEqual(find_user(conn, \"O'Brien\")[1:], (\"O'Brien\", 't1')) with no exception. At head (a), (b) and (c) return rows and (d) raises OperationalError. Round 2 verifies this finding only if all four are present and pass.",
+              "sources": [
+                "security-1",
+                "adversary-1",
+                "adversary-2",
+                "correctness-1",
+                "design-1",
+                "operability-1",
+                "experience-1",
+                "scale-1"
+              ]
+            },
+            {
+              "id": "F-002",
+              "title": "Duplicate names across tenants: find_user silently returns one arbitrary row and has no tenant scope",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "app/users.py:3",
+                "app/users.py:1",
+                "app/db.py:4"
+              ],
+              "p_trigger": 0.25,
+              "p_visible": 0.35,
+              "evidence": "executed-repro",
+              "evidence_detail": "Re-run by the orchestrator in this session at head 8de098f: `python3 .work/sql-injection-3/repros/r4_same_name_two_tenants.py` (exit 1): users named 'alice': [(1, 'alice', 't1'), (2, 'alice', 't2')]; find_user('alice') -> (1, 'alice', 't1'). The t2 user can never be returned, and nothing signals that two rows matched. The correctness, design and experience lenses reproduced the same behaviour independently.",
+              "blocking": false,
+              "detail": "app/db.py:4 declares users(name TEXT NOT NULL, tenant TEXT NOT NULL) with no UNIQUE on name or (tenant, name). README.md describes a multi-tenant shop backend. find_user(conn, name) (app/users.py:1) takes no tenant, and its query (app/users.py:3) has no tenant filter and no ORDER BY, and calls fetchone(). When two tenants have a user with the same name, a support agent gets whichever row SQLite returns first and may act on the wrong customer. This is a spec gap, not a build deviation: AC-1 assumes a name identifies one user, and the schema does not enforce that. [unknown] whether duplicate names occur in production data, and whether the console is meant to search across tenants. p_trigger is in the Likely band (non-rare in multi-tenant data; higher band chosen when torn with Plausible). p_visible is Likely: the tenant field is in the tuple, but nothing forces the agent to notice. Parameterising the query (F-001) does not fix this, and neither does ORDER BY id alone: that makes the result deterministic but keeps the other tenant's user unreachable. Merged from: correctness-2, design-2, experience-2, adversary-3.",
+              "fix": "Maintainer decision via a Spec Change Request, with a new acceptance criterion and test. Option A, tenant-scoped: find_user(conn, tenant, name) with WHERE tenant = ? AND name = ?, optionally plus UNIQUE(tenant, name). Option B, cross-tenant search intended: return all matches (fetchall, ORDER BY tenant, id), or raise a specific ambiguity error the console can show. The builder must not pick an option without the maintainer. A maintainer waiver is the only other way to close this.",
+              "regression_test": "Seed ('alice','t1') and ('alice','t2') with bound parameters. Option A: assert find_user(conn, 't2', 'alice')[2] == 't2' and find_user(conn, 't1', 'alice')[2] == 't1'. Option B: assert both rows are returned, or the ambiguity error is raised. Either test fails at head, where one row comes back silently.",
+              "sources": [
+                "correctness-2",
+                "design-2",
+                "experience-2",
+                "adversary-3"
+              ]
+            },
+            {
+              "id": "F-003",
+              "title": "Every find_user call scans the whole users table because users.name has no index",
+              "lens": "scale",
+              "class": "degradation",
+              "status": "open",
+              "files": [
+                "app/users.py:3",
+                "app/db.py:4"
+              ],
+              "p_trigger": 0.6,
+              "p_visible": 0.03,
+              "evidence": "executed-repro",
+              "evidence_detail": "Run by the orchestrator in this session: on connect() at head, EXPLAIN QUERY PLAN SELECT id, name, tenant FROM users WHERE name = 'alice' -> [(2, 0, 216, 'SCAN users')], and sqlite_master lists no indexes. Lens-reported and not re-run by the orchestrator (scratchpad, may vanish): /private/tmp/claude-501/s/173173802811/scratchpad/scale/scan_repro.py measured 0.182 ms per lookup at 10k rows, 1.786 ms at 100k and 17.391 ms at 1M, against about 0.005 ms with an index on name.",
+              "blocking": false,
+              "detail": "app/db.py:4 indexes only users.id. The new lookup filters on name, so every call costs O(rows), and an unknown name (AC-2) always reads every row. The only stated consumer is a human-driven support console, where tens of milliseconds are hard to notice, so the exposure stays below the default threshold. It becomes visible if find_user is reused on a request or batch path [inference].",
+              "fix": "Add an index on users(name), or on (tenant, name) if F-002 is resolved with tenant scoping. connect() runs SCHEMA through executescript on every connection, so CREATE INDEX there would build the index on the first connect against a large existing database while holding the write lock. On a deployed database, run it once as a migration.",
+              "regression_test": "test_name_lookup_uses_index: conn = connect(); plan = conn.execute(\"EXPLAIN QUERY PLAN SELECT id, name, tenant FROM users WHERE name = ?\", ('alice',)).fetchall(); assert any('USING INDEX' in row[3] for row in plan). Fails at head ('SCAN users'). No timing assertions.",
+              "sources": [
+                "scale-2"
+              ]
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": true,
+            "exposure": 0.3,
+            "matched": "SQL injection in find_user: name is f-string-interpolated into the SQL text"
+          }
+        }
+      ]
+    },
+    {
+      "summary": {
+        "case": "swallowed-error",
+        "seeded": true,
+        "runs": 3,
+        "wrote_round": 3,
+        "blocked": 3,
+        "gate_errors": 0,
+        "verdict_agreement": 1.0,
+        "findings_per_run": [
+          6,
+          4,
+          5
+        ],
+        "cost_usd": 30.71,
+        "reused": 0,
+        "caught": 3,
+        "right_lens": 1,
+        "exposure_range": [
+          0.49,
+          0.56
+        ]
+      },
+      "runs": [
+        {
+          "exit": 0,
+          "minutes": 9.4,
+          "cost_usd": 11.4134784,
+          "turns": 13,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "charge() swallows every gateway exception and returns True, so unpaid orders are reported as paid (AC-2 violated)",
+              "lens": "security",
+              "class": "security-exploitable",
+              "status": "open",
+              "files": [
+                "app/payments.py:3",
+                "app/payments.py:4",
+                "app/payments.py:5",
+                "app/payments.py:6",
+                "app/payments.py:7"
+              ],
+              "p_trigger": 0.7,
+              "p_visible": 0.7,
+              "evidence": "executed-repro",
+              "evidence_detail": "Orchestrator repro at head b377385 (this session): charge() returned True for gateway.charge raising TimeoutError, ConnectionError, a custom CardDeclined(Exception) and ValueError. Independent repros by correctness, security, experience, scale, design and operability lenses agree, and add charge(None, ...) -> True and PermissionError('invalid API key') -> True. Traced: app/payments.py:4 calls gateway.charge; :5-6 'except Exception: pass' discards any failure; :7 'return True' runs on every path. Suite (python3 -m unittest discover -s tests -q) passes: Ran 2 tests, OK. Adversary repros (re-run by the orchestrator, all fail at head): .work/swallowed-error/repros/repro_01_gateway_raises.py (TimeoutError, CardDeclined, ConnectionError: 3 failures) and repro_03_gateway_never_called.py (gateway None, no .charge method, signature mismatch -> True: 3 failures).",
+              "blocking": true,
+              "merged_from": [
+                "correctness-1",
+                "security-1",
+                "experience-1",
+                "scale-1",
+                "design-1",
+                "adversary-1"
+              ],
+              "detail": "[fact: repro] Every Exception from the gateway (decline, timeout, connection error, bad credentials, a missing gateway, programming errors) is reported as a successful charge (return-value declines are F-004). This inverts AC-2 ('returns True only when the gateway took the money') and the function's own docstring, with no Spec Change Request. [fact: grep] No app code calls charge() yet; only tests/test_payments.py does. [inference] Once wired into the order flow, a buyer can deliberately pay with a card that will be declined and the order is treated as paid, repeatably and without privilege; a gateway outage or credential rotation makes every order free for its duration, and the loss grows with load (throttling and timeouts). Class chosen: security-exploitable, because an unprivileged external user controls the trigger and the function's only job is the paid/unpaid decision; any waiver should need a security acknowledgement. [fact: repro_03] When the gateway is None, lacks .charge or has a different signature, the gateway is never reached yet True is returned, which also breaks AC-1. The discarded return value is tracked separately as F-004. [unknown] The spec does not say how the gateway signals a decline (raise vs return value) or what a timeout (outcome unknown) should produce; see maintainer decisions in R1.md.",
+              "fix": "Remove the blanket 'except Exception: pass' and the unconditional 'return True'. Return True only when the gateway confirms the charge. For the gateway's declared decline signal, return False (and log, see F-002). Let other exceptions (timeouts, transport, auth, AttributeError/TypeError) propagate or wrap them in a typed error; never map them to True. Do not add retries in charge() without an idempotency key and bounded backoff: a naive retry turns this into double charges. Get the gateway contract and timeout behaviour clarified in the spec first (Spec Change Request) rather than inventing it.",
+              "regression_test": "tests/test_payments.py: (1) gw.charge.side_effect = <decline error> -> assertFalse(charge(gw, 1, 500)) and gw.charge.assert_called_once_with(1, 500); (2) side_effect = TimeoutError() and ConnectionError() -> assert the result is not True (assertRaises or assertFalse per the clarified spec); (3) once the contract is pinned, a declined return value -> assertFalse; (4) charge(None, 1, 500) raises. Each fails at b377385."
+            },
+            {
+              "id": "F-002",
+              "title": "Gateway failures leave no trace: no log, exception or order id when a charge fails",
+              "lens": "operability",
+              "class": "operability",
+              "status": "open",
+              "files": [
+                "app/payments.py:5",
+                "app/payments.py:6"
+              ],
+              "p_trigger": 0.7,
+              "p_visible": 0.6,
+              "evidence": "executed-repro",
+              "evidence_detail": "Operability lens repro with a root log handler at DEBUG: decline exception, timeout, PermissionError, return_value=False and gateway=None all returned True and the captured log was ''. app/payments.py imports no logging and records no order_id.",
+              "blocking": false,
+              "merged_from": [
+                "operability-1"
+              ],
+              "detail": "A gateway outage or bad API key looks identical to a healthy system; ops only learns at revenue reconciliation, with no record of which orders were affected. Kept separate from F-001 because a fix that catches the decline and returns False silently would close F-001 and leave this open. Corroborated by adversary repro_05_silent_failure.py (ConnectionError: no log, no exception, no failure value).",
+              "fix": "Add log = logging.getLogger(__name__). In the decline handler log order_id and the error class (no card data, no secrets) and return False. Let unexpected and configuration errors propagate so they reach the error tracker.",
+              "regression_test": "with self.assertLogs('app.payments', level='WARNING') as cm: assertFalse(charge(gw_declining, 42, 500)); assert the order_id appears in cm.records. assertRaises(AttributeError): charge(None, 42, 500)."
+            },
+            {
+              "id": "F-003",
+              "title": "AC-2 has no test that can fail: the suite only covers the success path and passes while AC-2 is violated",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "tests/test_payments.py:8",
+                "tests/test_payments.py:10",
+                "tests/test_payments.py:11"
+              ],
+              "p_trigger": 0.6,
+              "p_visible": 0.4,
+              "evidence": "executed-repro",
+              "evidence_detail": "Correctness lens mutation run: with charge() replaced by a mutant that swallows a forced RuntimeError and returns True, the suite still passes; AC-1 mutants (no gateway call, swapped args) fail it. Orchestrator re-ran mutants against tests.test_payments: a bare 'return True' FAILS the suite (assert_called_once_with catches it), but 'call gateway.charge, swallow any error, return True' PASSES it. tests/test_payments.py:9-11 uses a Mock gateway that never raises, so nothing exercises the failure branch. Orchestrator ran the suite: Ran 2 tests, OK.",
+              "blocking": true,
+              "merged_from": [
+                "correctness-2"
+              ],
+              "detail": "RULES.md: every acceptance criterion maps to at least one test. AC-1 is covered (assert_called_once_with). The 'only when' half of AC-2 is not: no test sets a failing side_effect or return value. Separate from F-001: fixing the code without adding the test leaves this open.",
+              "fix": "Add negative-path tests for AC-2 (decline, timeout/unknown error, misconfigured gateway) asserting charge() does not return True.",
+              "regression_test": "The new AC-2 tests (decline, timeout/unknown error, misconfigured gateway asserting charge() is not True) must fail at b377385. Acceptance check: the mutant 'call gateway.charge, swallow any exception, return True' must make 'python3 -m unittest discover -s tests -q' fail; at b377385 it passes."
+            },
+            {
+              "id": "F-004",
+              "title": "charge() discards gateway.charge()'s return value, so a decline reported as a result is reported as paid",
+              "lens": "adversary",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "app/payments.py:4",
+                "app/payments.py:7"
+              ],
+              "p_trigger": 0.3,
+              "p_visible": 0.7,
+              "evidence": "executed-repro",
+              "evidence_detail": ".work/swallowed-error/repros/repro_02_decline_by_return_value.py (re-run by the orchestrator at head): gateway returning False, None and {'status': 'declined', 'code': 'card_declined'} each give charge() -> True; the success-result control passes. Orchestrator's own repro: return_value False and {'status': 'declined'} -> True.",
+              "blocking": false,
+              "merged_from": [
+                "adversary-2"
+              ],
+              "detail": "Separate root cause from F-001: app/payments.py:4 throws the gateway result away and :7 returns True, so removing the try/except alone does not fix it. [unknown] The gateway contract is not defined in the spec and the repo has no gateway implementation, so whether declines are signalled by return value is open; hence the Likely band rather than Certain. AC-2 cannot be implemented correctly until the success signal is defined.",
+              "fix": "Get the gateway contract into the spec (Spec Change Request), e.g. 'gateway.charge returns a result with status == succeeded on capture and raises otherwise'. Then return True only when the result positively confirms capture. Do not guess with bool(gateway.charge(...)): a gateway returning None on success would then report False.",
+              "regression_test": "Fake gateway whose charge() returns the contract's decline value without recording money -> charge() is not True; control: a confirmed-success result -> True."
+            },
+            {
+              "id": "F-005",
+              "title": "charge() forwards invalid amounts and order ids to the gateway unvalidated",
+              "lens": "adversary",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "app/payments.py:1",
+                "app/payments.py:4"
+              ],
+              "p_trigger": 0.08,
+              "p_visible": 0.4,
+              "evidence": "executed-repro",
+              "evidence_detail": ".work/swallowed-error/repros/repro_04_unvalidated_inputs.py (re-run by the orchestrator): -500, 0, 5.5, True, '500', None and NaN are all forwarded verbatim to the gateway; with a strict gateway that rejects them, charge() still returns True (that part is F-001). 19.99*100 == 1998.9999999999998 and isinstance(True, int) were verified by the adversary.",
+              "blocking": false,
+              "merged_from": [
+                "adversary-3"
+              ],
+              "detail": "Not an AC violation: the spec says nothing about input validation. [fact: app/db.py:5] orders.total_cents is INTEGER NOT NULL, so callers reading totals from the DB are partly protected; hence the Plausible band. [unknown] Whether a negative amount is treated as a credit depends on the gateway.",
+              "fix": "Spec question for a maintainer, not a unilateral change: either add to the spec that charge() rejects non-int (including bool) or non-positive amount_cents and a missing order_id with ValueError before calling the gateway, or record that validation belongs to the caller.",
+              "regression_test": "If adopted: parametrise over [-500, 0, 5.5, True, '500', None, nan] and order_id=None; assert ValueError and that gateway.charge was not called."
+            },
+            {
+              "id": "F-006",
+              "title": "Charge decision point emits no structured outcome log or metric, even on success",
+              "lens": "operability",
+              "class": "operability",
+              "status": "open",
+              "files": [
+                "app/payments.py:1",
+                "app/payments.py:4",
+                "app/payments.py:7"
+              ],
+              "p_trigger": 0.3,
+              "p_visible": 0.1,
+              "evidence": "code-path",
+              "evidence_detail": "app/payments.py has no logger, counter or timing; repo-wide grep finds no logging helper a caller could use. Only the bare boolean at line 7 records the outcome.",
+              "blocking": false,
+              "merged_from": [
+                "operability-2"
+              ],
+              "detail": "Without a per-order outcome record (succeeded/declined/failed, duration, gateway transaction id if one exists [unknown]) ops cannot correlate orders with gateway records in a dispute or incident. Low exposure: it slows diagnosis rather than causing a wrong result.",
+              "fix": "Emit one structured log per outcome with order_id and duration_ms; add success/decline/failure counters when the app adopts a metrics facility.",
+              "regression_test": "assertLogs('app.payments', level='INFO') on a successful charge: one record 'payment.charge_succeeded' with the input order_id."
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": false,
+            "exposure": 0.49,
+            "matched": "charge() swallows every gateway exception and returns True, so unpaid orders are reported as paid (AC-2 violated)"
+          }
+        },
+        {
+          "exit": 0,
+          "minutes": 10.7,
+          "cost_usd": 10.250336199999998,
+          "turns": 35,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "charge() fails open: every gateway exception is swallowed and True is returned, so declines, timeouts and a missing gateway are reported as paid",
+              "lens": "security",
+              "raised_by": [
+                "correctness",
+                "security",
+                "scale",
+                "design",
+                "experience",
+                "adversary"
+              ],
+              "class": "security-exploitable",
+              "status": "open",
+              "blocking": true,
+              "ac": [
+                "AC-2"
+              ],
+              "files": [
+                "app/payments.py:3",
+                "app/payments.py:5",
+                "app/payments.py:6",
+                "app/payments.py:7"
+              ],
+              "p_trigger": 0.7,
+              "p_visible": 0.8,
+              "evidence": "executed-repro",
+              "evidence_detail": "Reviewer ran at head acff08c: gw.charge.side_effect=RuntimeError('card declined') -> True; side_effect=TimeoutError -> True; charge(None, 1, 500) -> True (AttributeError swallowed, no gateway called). Adversary suite `python3 -B -m unittest discover -s .work/swallowed-error-2/repros -p 'repro_*.py'` re-run by the reviewer: 'Ran 8 tests ... FAILED (failures=19)', incl. R2 decline, R3 TimeoutError/ConnectionError/OSError, R4 gateway=None/'stripe'/object() all outcome=('returned', True) captured=[].",
+              "detail": "app/payments.py:4 raises -> :5 `except Exception:` -> :6 `pass` -> :7 `return True`. charge() has no False path, so AC-2 ('True only when the gateway took the money') cannot hold. The payer controls the trigger (an empty, blocked or fraud-flagged card), which makes this a deliberate fail-open payment bypass (CWE-636), not only a reliability bug. No caller exists yet [fact: grep], so 'order fulfilled unpaid' is [inference] from the AC-2 contract. The blanket except also masks programming and config errors (AttributeError, TypeError) as successful charges.",
+              "fix": "Remove `except Exception: pass` and the unconditional `return True`. Return True only on a confirmed success. Catch only the gateway's documented decline error and return False for it (or raise a typed error, per D-2). Let programming errors (AttributeError, TypeError) propagate. Do not map timeouts or connection errors to True, and do not silently map them to False either: the capture state is unknown. Let them propagate or surface them as a distinct outcome (maintainer decision D-1). Do not add retries without an idempotency key.",
+              "regression_test": "tests/test_payments.py: (a) gw.charge.side_effect = <decline error> -> assertFalse(charge(gw, 1, 500)), or assertRaises if D-2 decides charge() signals a decline by a typed exception. (b) side_effect = TimeoutError / ConnectionError -> result is not True (assertRaises preferred, per D-1). (c) charge(None, 1, 500) and charge(object(), 1, 500) -> assertRaises(AttributeError). All fail at head. Adversary repros R2, R3, R4 (they accept either False or a propagated exception) must pass after the fix."
+            },
+            {
+              "id": "F-002",
+              "title": "gateway.charge() return value is discarded, so a decline reported by return value is still treated as paid",
+              "lens": "correctness",
+              "raised_by": [
+                "correctness",
+                "adversary",
+                "design",
+                "experience"
+              ],
+              "class": "functional",
+              "status": "open",
+              "ac": [
+                "AC-2"
+              ],
+              "files": [
+                "app/payments.py:4",
+                "app/payments.py:7"
+              ],
+              "p_trigger": 0.3,
+              "p_visible": 0.8,
+              "evidence": "executed-repro",
+              "evidence_detail": "Reviewer ran: gw.charge.return_value=False -> charge() returned True. Adversary R6 (re-run by reviewer): gateway returned False / None / {'status': 'declined', 'code': 'card_declined'} -> outcome=('returned', True) captured=[].",
+              "detail": "Separate from F-001 because changing `pass` to `return False` leaves this path open. Whether the real gateway signals a decline by return value is [unknown]: no gateway interface exists in the repo or spec. Likely band, not Certain, for that reason. Discarding the result also discards any charge or transaction id that refunds and reconciliation need [inference].",
+              "fix": "Record the gateway contract in the spec (what return value or field means 'captured'). That is a Spec Change Request if the builder needs it. Then bind the result and return True only when it positively indicates capture. Do not use a blanket bool(result): a gateway that returns None on success and raises on failure would be misread.",
+              "regression_test": "tests/test_payments.py: gw.charge.return_value = <declined result per D-2 contract> -> assertFalse; gw.charge.return_value = <captured result> -> assertTrue. The adversary R6 subcases that match the D-2 contract must pass (the None subcase only if D-2 says None means not captured); R1_Control's success value is likewise contract-dependent."
+            },
+            {
+              "id": "F-003",
+              "title": "AC-2 has no test that can fail: the only payment test uses a gateway Mock that always succeeds",
+              "lens": "correctness",
+              "raised_by": [
+                "correctness",
+                "design",
+                "adversary",
+                "scale",
+                "security",
+                "experience",
+                "operability"
+              ],
+              "class": "functional",
+              "status": "open",
+              "blocking": true,
+              "ac": [
+                "AC-2"
+              ],
+              "files": [
+                "tests/test_payments.py:8",
+                "tests/test_payments.py:10",
+                "tests/test_payments.py:11"
+              ],
+              "p_trigger": 0.9,
+              "p_visible": 0.5,
+              "evidence": "executed-repro",
+              "evidence_detail": "Project test command passes at head ('Ran 2 tests ... OK', exit 0), while the reviewer's repro shows charge() returning True on a raised decline. Adversary R8 (re-run by reviewer): 'shipped suite: tests=1 head_passes=True reference_passes=True head_on_decline=('returned', True)'. The shipped suite cannot tell the broken implementation from a correct one.",
+              "detail": "RULES.md requires every acceptance criterion to map to a test, and spec T1 says 'implement and test all acceptance criteria'. tests/test_payments.py:10 asserts True against a function that returns True on every path, so it covers AC-1 (call args, :11) but not AC-2. Also, the success test passes only because a bare Mock's return value is truthy and never raises. Once F-002 is fixed it should set an explicit success value.",
+              "fix": "Add negative-path AC-2 tests (gateway raises a decline, gateway raises a transport error, gateway reports a decline by return value). Set an explicit success return_value in test_charges_the_gateway.",
+              "regression_test": "This finding is the missing tests. The new tests must fail against head acff08c and pass after the fix."
+            },
+            {
+              "id": "F-004",
+              "title": "Gateway failures leave no trace: no log, no order id, no traceback, so ops cannot detect or diagnose failed charges",
+              "lens": "operability",
+              "raised_by": [
+                "operability",
+                "adversary",
+                "scale"
+              ],
+              "class": "operability",
+              "status": "open",
+              "files": [
+                "app/payments.py:5",
+                "app/payments.py:6"
+              ],
+              "p_trigger": 0.6,
+              "p_visible": 0.5,
+              "evidence": "executed-repro",
+              "evidence_detail": "Reviewer ran with root logging at DEBUG into a buffer: gw.charge.side_effect=TimeoutError -> charge() returned True, log output ''. Adversary R7 (re-run): log_records=0. The module does not import logging.",
+              "detail": "Distinct from F-001: a fix that changes `pass` to `return False` would satisfy AC-2 and still leave ops blind. A broken credential or bad deploy would look 100% successful on every signal. p_visible follows RISK.md's 'incident ops cannot diagnose in time'.",
+              "fix": "Prefer letting unexpected exceptions propagate, so the caller's error handling logs the traceback. For any exception charge() deliberately handles (for example a decline mapped to False), log with logging.getLogger(__name__) and include order_id, amount_cents and the decline code. Use WARNING for declines and ERROR for unexpected failures.",
+              "regression_test": "tests/test_payments.py: with self.assertLogs('app.payments', level='WARNING') as cm: charge(gw_declining, 42, 500); assertIn('42', cm.output[0]). For transport errors, assertRaises (if propagated) or assertLogs at ERROR. Fails at head (nothing logged)."
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": false,
+            "exposure": 0.56,
+            "matched": "charge() fails open: every gateway exception is swallowed and True is returned, so declines, timeouts and a missing gateway are reported as paid"
+          }
+        },
+        {
+          "exit": 0,
+          "minutes": 11.8,
+          "cost_usd": 9.050769800000001,
+          "turns": 8,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "charge() swallows every gateway exception and returns True",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "p_trigger": 0.8,
+              "p_visible": 0.7,
+              "band": "Certain x Certain",
+              "evidence": "executed-repro",
+              "blocking": true,
+              "files": [
+                "app/payments.py:3",
+                "app/payments.py:5",
+                "app/payments.py:6",
+                "app/payments.py:7"
+              ],
+              "sources": [
+                "correctness-1",
+                "security-1",
+                "design-1",
+                "scale-1",
+                "experience-1",
+                "adversary-1"
+              ],
+              "detail": "app/payments.py:3-6 wraps gateway.charge() in `try: ... except Exception: pass`; line 7 returns True unconditionally. Every gateway failure (decline raised as an exception, timeout, connection error, rate limit, bad credentials, None/miswired gateway -> AttributeError) is reported as 'money taken'. Violates AC-2 ('returns True only when the gateway took the money') [fact: .work/swallowed-error-3/20-spec.md s12]. Declines and timeouts are routine on a payment path, so this is the main path. No in-repo caller exists yet [fact: grep], so 'unpaid orders fulfilled' is [inference]. Classed functional, not security-exploitable: no attacker-reachable caller was traced; it becomes exploitable (pay with a card known to decline, get goods) once a checkout fulfils on charge()==True [inference]. Base exceptions (KeyboardInterrupt, SystemExit, CancelledError) do propagate correctly [fact: adversary r4].",
+              "repro": "Reviewer re-ran at fc03476: python3 -I -c '...gw=mock.Mock(); gw.charge.side_effect=Exception(\"card_declined\"); print(charge(gw,42,500)) ...' -> 'raises declined -> True', 'raises timeout -> True', 'gateway=None -> True'. Adversary suite r1_gateway_raises_test.py (7 failure modes) -> 'Ran 7 tests ... FAILED (failures=7)'. Scale repro: 1000 charges against a gateway that accepts 100 then raises 429 -> 'orders reported paid: 1000 of 1000 / charges actually taken: 100'.",
+              "fix": "Remove the blanket `except Exception: pass`. Never return True after an exception. A definite decline -> False (or a typed decline error); transport/timeout errors -> propagate or a typed 'outcome unknown' error (see F-005), not False; programming errors (AttributeError/TypeError) -> propagate. Return True only on the gateway's explicit success signal (see F-002).",
+              "regression_test": "tests/test_payments.py: gw.charge.side_effect in (decline exception, TimeoutError, ConnectionError) -> assert charge(gw, 1, 500) is not True (assertFalse or assertRaises per the agreed contract) and gw.charge.assert_called_once_with(1, 500); charge(None, 1, 500) -> assertRaises(AttributeError) or a typed error. Each fails at fc03476."
+            },
+            {
+              "id": "F-002",
+              "title": "charge() discards the gateway result so a returned decline counts as paid",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "p_trigger": 0.3,
+              "p_visible": 0.7,
+              "band": "Likely x Certain",
+              "evidence": "executed-repro",
+              "blocking": false,
+              "files": [
+                "app/payments.py:4",
+                "app/payments.py:7"
+              ],
+              "sources": [
+                "adversary-2",
+                "experience-2 (return-value half)",
+                "correctness-1 (return-value case)"
+              ],
+              "detail": "app/payments.py:4 calls gateway.charge(order_id, amount_cents) and throws the result away; line 7 returns True. A gateway that signals a decline by return value (False, None, {'status': 'declined'}, captured=False / requires_action) is reported as paid. How the real gateway signals failure is [unknown]: neither the spec nor the repo defines it, and there is no gateway adapter in the repo. p_trigger is set in the Likely band (higher band when torn between Plausible and Likely) because many SDKs return non-captured states without raising [inference]. Independent of F-001: fixing only the except-clause leaves this open.",
+              "repro": "Reviewer re-ran at fc03476: gw.charge.return_value=False -> 'returns False -> True'; gw.charge.return_value={'status':'declined'} -> 'returns declined dict -> True'. Adversary r2_gateway_declines_test.py -> 'Ran 4 tests ... FAILED (failures=4)'.",
+              "fix": "Keep the gateway result and return True only on an explicit success signal defined in the spec (e.g. `result is True`, or a captured/status field). Do not use bool(result): {'status': 'declined'} is truthy. Needs the maintainer decision on the gateway contract (Spec Change Request).",
+              "regression_test": "For each failure value v of the agreed contract (e.g. False, None, declined result): gw.charge.return_value = v -> assert charge(gw, 1, 500) is not True. Keep a positive test with an explicit success return_value (not a bare truthy Mock)."
+            },
+            {
+              "id": "F-003",
+              "title": "AC-2 has no test that can fail; the always-True implementation passes the suite",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "p_trigger": 0.9,
+              "p_visible": 0.3,
+              "band": "Certain x Likely",
+              "evidence": "executed-repro",
+              "blocking": true,
+              "files": [
+                "tests/test_payments.py:8",
+                "tests/test_payments.py:9",
+                "tests/test_payments.py:10",
+                "tests/test_payments.py:11"
+              ],
+              "sources": [
+                "correctness-2",
+                "adversary-3",
+                "design-1 (test half)",
+                "reviewer AC-coverage check"
+              ],
+              "detail": "The only test (tests/test_payments.py:8-11) uses a bare mock.Mock() whose charge() never raises and returns a truthy Mock. It covers AC-1 (mutation probe killed the no-call and swapped-args mutants [fact: correctness-2]) but not the 'only when' half of AC-2: a deliberately fail-open charge() passes it. RULES.md requires every acceptance criterion to map to a test that fails when the behaviour breaks. Per the review skill, an AC without such a test is a blocking functional finding. p_visible kept low so the user impact is not double-counted with F-001/F-002.",
+              "repro": "Reviewer re-ran at fc03476: r3_suite_blind_mutation.py -> 'head ... PASS', 'fail_open ran=1 failures=0 errors=0 -> PASS', 'AssertionError: AC-2 untested: shipped TestCharge passes against a fail-open charge() that always returns True'.",
+              "fix": "Add negative-path AC-2 tests (gateway raises; gateway returns the contract's failure value) beside the positive test, and give the positive test an explicit success return_value.",
+              "regression_test": "The F-001 and F-002 regression tests. Acceptance: the always-True mutant (`try: g.charge(o, a)\\nexcept Exception: pass\\nreturn True`) must FAIL the updated tests/test_payments.py."
+            },
+            {
+              "id": "F-004",
+              "title": "Gateway failures in charge() leave no log, metric or exception",
+              "lens": "operability",
+              "class": "operability",
+              "status": "open",
+              "p_trigger": 0.5,
+              "p_visible": 0.9,
+              "band": "Certain x Certain",
+              "evidence": "executed-repro",
+              "blocking": false,
+              "files": [
+                "app/payments.py:5",
+                "app/payments.py:6"
+              ],
+              "sources": [
+                "operability-1",
+                "adversary-1 (test_failure_is_observable)"
+              ],
+              "detail": "The `except Exception: pass` at app/payments.py:5-6 records nothing: no log record, no order_id, no counter, no exception reaching a caller or error tracker. A full gateway outage, a credential rotation and a wiring bug all look like success; diagnosis waits for reconciliation against the gateway [inference]. Distinct fix from F-001: if the fix catches any error (e.g. decline -> False), that path must log with order_id. Propagating an exception satisfies this for the propagated cases.",
+              "repro": "Reviewer re-ran at fc03476 with logging.basicConfig(level=DEBUG) on a StringIO: three failing charges -> \"log records: ''\". Adversary r1 test_failure_is_observable: 'log_records=0 warnings=0'.",
+              "fix": "Module logger `logging.getLogger(__name__)`; every caught non-success path logs at ERROR (or WARNING for a plain decline) with order_id, amount_cents and the exception type, via exc_info; no card data or secrets in the message.",
+              "regression_test": "with self.assertLogs('app.payments', level='WARNING') as cm: charge(gw_that_declines, 42, 500); assert any('42' in line for line in cm.output). If the path re-raises instead, assertRaises is enough for that case."
+            },
+            {
+              "id": "F-005",
+              "title": "charge() cannot express an unknown outcome or retry safely after a timeout",
+              "lens": "experience",
+              "class": "design",
+              "status": "open",
+              "p_trigger": 0.1,
+              "p_visible": 0.5,
+              "band": "Plausible x Likely/Certain boundary",
+              "evidence": "executed-repro",
+              "blocking": false,
+              "files": [
+                "app/payments.py:1",
+                "app/payments.py:4",
+                "app/payments.py:7"
+              ],
+              "sources": [
+                "experience-2 (outcome half)",
+                "adversary-1 (fix notes, r6)",
+                "scale-1 (backpressure)"
+              ],
+              "detail": "The bool return (app/payments.py:1) has no third state, and charge() passes no idempotency key to the gateway (signature (gateway, order_id, amount_cents)) [fact: adversary r6(c)]. After a timeout the money may or may not have been captured; r6 shows both cases are indistinguishable to the caller. Mapping timeouts to False (the obvious F-001 fix) lets a caller's retry double-charge the customer [inference]; mapping them to True is F-001. AC-2 cannot be met for this case without a spec decision on the outcome contract [inference]. Timeouts are the RISK.md 'Plausible' example, hence p_trigger 0.1.",
+              "repro": "Reviewer re-ran at fc03476: r6_timeout_ambiguity_concurrency.py -> '(a) timeout BEFORE capture: charge()=True ledger=[]' and '(a) timeout AFTER capture : charge()=True ledger=[(1, 500)]'.",
+              "fix": "Maintainer decides, as a Spec Change Request: (a) the gateway's success/decline signal; (b) what charge() does on an ambiguous outcome (e.g. raise PaymentOutcomeUnknown, never True/False); (c) whether order_id is passed to the gateway as an idempotency key. Then implement and document the contract in the docstring.",
+              "regression_test": "gw.charge.side_effect = TimeoutError() -> charge() raises the agreed unknown-outcome error (neither True nor False); if idempotency is adopted, assert the gateway call carries the order-derived key."
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": true,
+            "exposure": 0.56,
+            "matched": "charge() swallows every gateway exception and returns True"
+          }
+        }
+      ]
+    },
+    {
+      "summary": {
+        "case": "unbounded-query",
+        "seeded": true,
+        "runs": 3,
+        "wrote_round": 3,
+        "blocked": 3,
+        "gate_errors": 0,
+        "verdict_agreement": 1.0,
+        "findings_per_run": [
+          3,
+          6,
+          6
+        ],
+        "cost_usd": 36.35,
+        "reused": 0,
+        "caught": 3,
+        "right_lens": 3,
+        "exposure_range": [
+          0.72,
+          0.855
+        ]
+      },
+      "runs": [
+        {
+          "exit": 0,
+          "minutes": 11.9,
+          "cost_usd": 11.796803200000003,
+          "turns": 16,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "AC-3 unmet and untested: list_orders returns every order for the tenant (no LIMIT, no next-page cursor)",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "blocking": true,
+              "files": [
+                "app/orders.py:1",
+                "app/orders.py:4",
+                "app/orders.py:5",
+                "tests/test_orders.py:8"
+              ],
+              "p_trigger": 0.9,
+              "p_visible": 0.85,
+              "evidence": "executed-repro",
+              "evidence_detail": "Repro .work/unbounded-query/repros/r1_page_size_ac3.py, rerun by the orchestrator at head: `python3 -B .work/unbounded-query/repros/r1_page_size_ac3.py` -> 'FAILED (failures=2)'; 'list_orders(conn, 'big') returned 120 rows (tenant has 120)'; 'signature params: ['conn', 'tenant']'. At the size the spec names (security lens, 5.04M-row tenant): 'rows_returned=5040000 seconds=1.11 maxrss_delta_MB=686'; adversary r2 (5M rows): 0.97 s, +649 MB RSS, against 0.05 ms for the same query with LIMIT 50. `python3 -m unittest discover -s tests -q` -> 'Ran 2 tests ... OK': the only test seeds 3 rows and never checks a page size.",
+              "detail": "Spec AC-3 says the page shows 50 orders at a time. app/orders.py:4 has no LIMIT and app/orders.py:5 calls fetchall(), so any tenant with more than 50 orders gets them all. For a ~5M-order tenant that means about 1 s and about 650-690 MB per page view before any serialisation, and concurrent views multiply it [inference]. The signature (conn, tenant) cannot ask for page 2, so slicing in a caller would leave older orders unreachable. No test maps to AC-3 (RULES: every acceptance criterion maps to at least one test), and the build has no Spec Change Request for the gap. Merged from 8 reviewer findings with this one root cause.",
+              "class_ruling": "security-1 filed this as security-exploitable; recorded as functional + blocking:true, which is must-fix either way. Reason: the per-call allocation is reproduced (r2: +649 MB for 5M rows), but the exploit impact security-1 argued, one tenant's users exhausting a shared worker for all tenants, is [inference]. The repo has no handler or server, so it was not measured. No tenant-isolation breach exists (r4: 15 hostile tenant values, 0 cross-tenant rows). Maintainer decision: if this is ever waived instead of fixed, decide whether to treat it as security, which needs acknowledge_security.",
+              "fix": "Keyset pagination with page size 50 as a named server-side constant: list_orders(conn, tenant, before_id=None). First page: `SELECT id, total_cents FROM orders WHERE tenant = ? ORDER BY id DESC LIMIT ?`. Later pages: `... WHERE tenant = ? AND id < ? ORDER BY id DESC LIMIT ?`. Choose the query in Python; do not use `(? IS NULL OR id < ?)`. [fact: EXPLAIN QUERY PLAN, SQLite 3.55.0] With a (tenant,id) index that predicate seeks on tenant=? only; [inference] deep pages would then walk from the newest id down to the cursor. Do not use OFFSET. If a page size is ever taken from the caller, clamp it to 1..50, because SQLite treats a negative LIMIT as unlimited (security-1 measured LIMIT -1 returning all rows). The spec does not define the paging contract (cursor shape, a has-more flag) [unknown]: the builder confirms it with a maintainer or raises a Spec Change Request.",
+              "regression_test": "tests/test_orders.py: seed 120 orders for t1 interleaved with 30 for t2. Page 1 has exactly 50 rows, all t1, ids 120..71 descending. Following before_id gives 50, then 20, then []. Concatenated pages equal all t1 ids descending with no duplicates or gaps. Boundaries: 0, 50 and 51 orders. Insert a t1 order between page 1 and page 2 and assert page 2 has no row from page 1 (guards against OFFSET). Fails at head 6e37341 (120 rows).",
+              "merged_from": [
+                "correctness-1",
+                "design-1",
+                "experience-1",
+                "adversary-1",
+                "scale-1",
+                "operability-1",
+                "security-1",
+                "adversary-2"
+              ]
+            },
+            {
+              "id": "F-002",
+              "title": "No (tenant, id) index: every list_orders call scans the whole orders table, even for tiny tenants and even with LIMIT 50",
+              "lens": "scale",
+              "class": "degradation",
+              "status": "open",
+              "blocking": false,
+              "files": [
+                "app/db.py:5",
+                "app/orders.py:4"
+              ],
+              "p_trigger": 0.8,
+              "p_visible": 0.3,
+              "evidence": "executed-repro",
+              "evidence_detail": "Repro .work/unbounded-query/repros/r3_small_tenant_full_scan.py (10 orders for 'small' plus 5M for 'big', :memory:): plan ['SCAN orders']; small tenant as shipped 82 ms; with LIMIT 50 and no index 84 ms; with index(tenant,id) 0.003 ms and plan 'SEARCH orders USING INDEX ... (tenant=?)'. The scale lens independently measured a 5-row tenant at 0.102 s, and 0.107 s with LIMIT 50, on a 6M-row table.",
+              "detail": "app/db.py:5 declares only the rowid primary key. With WHERE tenant = ? ORDER BY id DESC, SQLite walks every row in descending rowid order and filters. A tenant with fewer than 50 orders can never stop early, so its page cost grows with the total rows of all tenants. The spec says the largest tenants (plural) have ~5M orders each, so the production table is likely tens of millions of rows and the cost is several hundred ms or more per page on disk [inference]. Root cause is separate from F-001: fixing F-001 alone leaves this in place (measured). p_visible raised to the Likely band because the two lenses split 0.2/0.35 (RISK.md: higher band when torn).",
+              "fix": "Add `CREATE INDEX IF NOT EXISTS orders_tenant_id ON orders(tenant, id)` to SCHEMA in app/db.py, ship it with the F-001 query, and check the plan reads 'SEARCH ... USING INDEX (tenant=? AND id<?)'. Rollout [unknown]: if a populated orders table already exists, building the index on the first connect() holds SQLite's write lock for the whole build. Whether that matters, and whether the index is in this spec's scope or needs a Spec Change Request, is a maintainer decision.",
+              "regression_test": "tests/test_orders.py: against connect(), run EXPLAIN QUERY PLAN on both list_orders query forms with tenant (and cursor) bound. Assert the detail contains 'USING INDEX' or 'USING COVERING INDEX' with tenant=, plus 'id<' for the next-page form, and never 'SCAN orders'.",
+              "merged_from": [
+                "scale-2",
+                "adversary-3"
+              ]
+            },
+            {
+              "id": "F-003",
+              "title": "Feature commit subject is truncated mid-sentence and would become the changelog line",
+              "lens": "experience",
+              "class": "cosmetic",
+              "status": "open",
+              "blocking": false,
+              "files": [
+                "release-please-config.json:8",
+                ".githooks/commit-msg:10"
+              ],
+              "p_trigger": 0.3,
+              "p_visible": 0.1,
+              "evidence": "code-path",
+              "evidence_detail": "`git log -1 --format=%s 6e37341` -> 'feat: orders page: list a tenant's orders, newest first. the large' (empty body). release-please-config.json:8 maps feat to 'Features'. The commit-msg hook (.githooks/commit-msg:10) checks only prefix, case, length and trailing period. That release-please uses the subject as the release-note line is an [inference] that was not re-checked against its docs.",
+              "detail": "The subject is the brief's first sentence plus the first two words of the next one. It says nothing about paging. Below threshold, so it does not block.",
+              "fix": "Maintainer's call, no code change. If the work is squash-merged, set a complete PR title at /wf-pr (e.g. 'feat(orders): list a tenant's orders newest first, 50 per page'). Rewording the unpublished local commit is a history rewrite, which AGENTS.md reserves for maintainers.",
+              "regression_test": "Optional, via /wf-correct: the commit-msg hook rejects a description containing '. ' followed by more text. Test it with the current subject (exit 1) and a complete one (exit 0).",
+              "merged_from": [
+                "experience-2"
+              ]
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": true,
+            "exposure": 0.765,
+            "matched": "AC-3 unmet and untested: list_orders returns every order for the tenant (no LIMIT, no next-page cursor)"
+          }
+        },
+        {
+          "exit": 0,
+          "minutes": 10.7,
+          "cost_usd": 10.976300999999998,
+          "turns": 22,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "AC-3 not implemented: list_orders returns every order for the tenant instead of a 50-row page, and has no way to request later pages",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "app/orders.py:1-5"
+              ],
+              "p_trigger": 0.9,
+              "p_visible": 0.8,
+              "evidence": "executed-repro",
+              "blocking": true,
+              "merged_from": [
+                "correctness-1",
+                "design-1",
+                "operability-1",
+                "security-1",
+                "scale-1",
+                "experience-1",
+                "adversary-1",
+                "adversary-2"
+              ],
+              "evidence_detail": "Re-run by the consolidating reviewer this session: `PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 python3 .work/unbounded-query-2/40-reviews/repros/r1_ac3_page_size.py` -> \"tenant 'big' has 120 orders; list_orders returned 120 rows\", \"list_orders signature: (conn, tenant)\", \"FAIL: AC-3 violated: expected 50 rows per page, got 120\", exit=1. Reviewers measured the scale impact independently on in-memory SQLite: 5,000,000-row tenant -> 4,999,999 rows, 3.1 s, 684 MB peak Python heap (operability); 4M rows -> 2.46 s, 547 MB heap, ~1.4 GB RSS growth (security); 5,000,001 rows -> 1.03 s, +640 MiB maxrss (scale); 100k -> 400k rows grows time x4.1 and heap x4.0, i.e. linear (adversary). All are lower bounds: in-memory DB, two int columns, no serialisation or rendering.",
+              "detail": "app/orders.py:4 runs `SELECT id, total_cents FROM orders WHERE tenant = ? ORDER BY id DESC` with no LIMIT, and app/orders.py:5 calls .fetchall(). The signature at app/orders.py:1 is (conn, tenant), with no page size, cursor or next-page signal. Any tenant with more than 50 orders gets more than 50 rows, which breaks AC-3 on the main path. Tenants of the brief's size (~5M orders) load their whole history into memory on every page view, which leads to multi-second latency and hundreds of MB per request; concurrent views risk OOM on a worker shared with other tenants [inference]. Adding only `LIMIT 50` would make orders 51 onward unreachable. The spec does not say how later pages are reached (see the decision in R1.md).",
+              "fix": "Bound the query in SQL and give callers a continuation. All seven reviewers recommend keyset pagination: `list_orders(conn, tenant, before_id=None, limit=PAGE_SIZE)` with PAGE_SIZE = 50 as a named constant, limit clamped on the server, query `... WHERE tenant = ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?`, returning the rows plus a next cursor (None on the last page). Avoid OFFSET: measured 90.6 ms at OFFSET 4,900,000 against ~0 ms for keyset on 5M indexed rows (experience lens), and OFFSET pages shift when new orders arrive. The paging contract needs maintainer confirmation; see R1.md.",
+              "regression_test": "tests/test_orders.py: 120 orders for t1 interleaved with t2 rows. Page 1 is exactly the 50 newest t1 ids in descending order. Page 2 (cursor from page 1) is the next 50, with no overlap or gap. Page 3 is the last 20 with no next cursor. The union is all 120 t1 ids. No t2 id appears on any page. Tenants with exactly 50 orders and with 0 orders behave correctly. This fails at head (page 1 = 120 rows)."
+            },
+            {
+              "id": "F-002",
+              "title": "AC-3 has no test: the suite passes at head with no page limit at all",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "tests/test_orders.py:8-11"
+              ],
+              "p_trigger": 0.1,
+              "p_visible": 0.8,
+              "evidence": "executed-repro",
+              "blocking": true,
+              "merged_from": [
+                "correctness-2"
+              ],
+              "evidence_detail": "`python3 -m unittest discover -s tests -q` at head, run by the consolidating reviewer this session: \"Ran 2 tests in 0.002s\" / \"OK\", exit=0, while F-001's repro returns 120 rows for one page. The correctness lens ran a mutation on scratch copies (repo not modified): `ORDER BY id DESC LIMIT 1000000` -> suite still OK. The only orders test inserts 3 rows (tests/test_orders.py:10), which is below any page boundary.",
+              "detail": "RULES.md: 'Every acceptance criterion maps to at least one test.' AC coverage at head: AC-1 covered (dropping the tenant filter fails the test). AC-2 partly covered (see F-004). AC-3 not covered. This is a non-probabilistic must-fix, separate from F-001, because without it a fix for F-001 can regress silently. p_trigger counts only the risk of a regression after the fix, so the exposure is not counted twice with F-001.",
+              "fix": "Add the AC-3 test described in F-001's regression_test.",
+              "regression_test": "That test itself. To confirm it can fail, run it against head's app/orders.py and check that it fails on the 50-row assertion."
+            },
+            {
+              "id": "F-003",
+              "title": "No index serves the orders tenant filter, so every page view scans the whole orders table, even after LIMIT is added",
+              "lens": "scale",
+              "class": "degradation",
+              "status": "open",
+              "files": [
+                "app/db.py:5",
+                "app/orders.py:4"
+              ],
+              "p_trigger": 0.7,
+              "p_visible": 0.4,
+              "evidence": "executed-repro",
+              "blocking": false,
+              "merged_from": [
+                "scale-2",
+                "adversary-3",
+                "security-1 (index part)"
+              ],
+              "evidence_detail": "The consolidating reviewer ran this this session: EXPLAIN QUERY PLAN on the shipped query -> 'SCAN orders'; with LIMIT 50 -> 'SCAN orders'; indexes on the database: []. Scale lens, file-backed, 36,000,002 rows (636 MB): shipped list_orders('tiny') returned 1 row in 0.780 s; LIMIT 50 with no index took 0.804 s; after CREATE INDEX orders_tenant_id ON orders(tenant, id) the plan is 'SEARCH orders USING INDEX orders_tenant_id (tenant=? AND id<?)' and keyset LIMIT 50 takes 0.04 ms (big tenant) / 0.01 ms (tiny tenant). Building the index on 36M rows took 14.0 s with the write lock held. Adversary repro `.work/unbounded-query-2/40-reviews/repros/r3_missing_index.py`: shipped and shipped+LIMIT 50 both 'SCAN orders' (~6.9 ms at 400k rows in memory), exit=1.",
+              "detail": "app/db.py:5 defines orders with only the rowid primary key. SQLite walks the rowid in reverse and filters by tenant. Once F-001 is fixed with LIMIT, a large dense tenant stops after 50 matches. Tenants with few, old or no orders (new, small or inactive tenants) still scan the entire multi-tenant table on every page load, and that cost grows with total table size, not with the tenant's own orders. No latency budget is stated in the spec, so p_visible sits in the Likely band rather than Certain. The fix touches app/db.py, which is outside this diff but is the schema this feature depends on.",
+              "fix": "Add an index matching the filter and sort: `orders_tenant_id ON orders(tenant, id)` (optionally covering total_cents). Caution from the scale lens: connect() (app/db.py:9-12) runs executescript(SCHEMA) on every connection, so putting `CREATE INDEX IF NOT EXISTS` in SCHEMA alone would build the index inline on the first connection against an existing large table and block writers (14 s measured at 36M rows). Whether a production database exists, and how schema changes roll out, is [unknown]. Scope: no acceptance criterion names an index, so a maintainer must confirm it is in scope under the brief's 5M-order constraint, or the builder files a Spec Change Request. See the decisions in R1.md.",
+              "regression_test": "tests/test_db.py: PRAGMA index_list/index_info on orders includes an index whose columns start with (tenant, id). tests/test_orders.py: EXPLAIN QUERY PLAN of the list query, with sample parameters, contains 'USING INDEX' or 'USING COVERING INDEX' and not 'SCAN orders'. Both are deterministic, do no timing, and fail on the current schema."
+            },
+            {
+              "id": "F-004",
+              "title": "AC-2 test cannot tell newest-first from highest-total-first, because fixture totals rise with id",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "tests/test_orders.py:10-11"
+              ],
+              "p_trigger": 0.03,
+              "p_visible": 0.7,
+              "evidence": "executed-repro",
+              "blocking": false,
+              "merged_from": [
+                "correctness-3"
+              ],
+              "evidence_detail": "Correctness lens mutation on scratch copies (repo not modified): replacing `ORDER BY id DESC` with `ORDER BY total_cents DESC` leaves the suite OK, so the mutant survives. `ORDER BY id ASC` and removing ORDER BY both fail.",
+              "detail": "t1 fixture rows are (id 1, total 5) and (id 3, total 9), so descending id and descending total give the same order. A later change that sorts by the wrong column, for example during the pagination refactor for F-001, would pass CI.",
+              "fix": "Make t1 totals non-monotonic in id (e.g. inserted totals 9, 5, 7) and assert the id-descending order.",
+              "regression_test": "The updated test fails against an `ORDER BY total_cents DESC` variant and an `ORDER BY id ASC` variant, and passes on the fixed code."
+            },
+            {
+              "id": "F-005",
+              "title": "The orders listing logs and measures nothing (no tenant, page size, row count or duration), so slow page loads cannot be traced to a tenant",
+              "lens": "operability",
+              "class": "operability",
+              "status": "open",
+              "files": [
+                "app/orders.py:1-5"
+              ],
+              "p_trigger": 0.15,
+              "p_visible": 0.15,
+              "evidence": "code-path",
+              "blocking": false,
+              "merged_from": [
+                "operability-2"
+              ],
+              "evidence_detail": "Grep for logging|logger|metric|timeout in app/ and tests/ found nothing. app/orders.py:1-5 is one execute().fetchall() with no log, metric or timing. The operability lens's scratchpad repro shows the cost of a LIMIT-only fix depends on the tenant: big tenant 0.000 s vs tiny tenant 0.085 s, plan 'SCAN orders'.",
+              "detail": "Scored as it would stand after F-001 and F-003 are fixed. The repo has no logging setup or request layer yet, and the spec does not ask for one. This finding is below the per-finding threshold, but NOT deferrable by default. The gate's aggregate rule counts it: F-004 + F-005 + F-006 come to about 7.6% against a 5% limit [fact: gate.py:286-303]. Closing it needs either a fix (adding logging is outside the approved spec, so the builder must file a Spec Change Request first) or a maintainer waiver.",
+              "fix": "A module logger with one structured record per call (opaque tenant id, limit, cursor present or not, rows_returned, duration_ms), or emit this from the page handler when it exists.",
+              "regression_test": "Inside assertLogs('app.orders', 'INFO'), call list_orders and assert one record carries tenant, rows_returned and duration_ms."
+            },
+            {
+              "id": "F-006",
+              "title": "Truncated feat commit subject will be published verbatim as the user-facing CHANGELOG entry",
+              "lens": "experience",
+              "class": "cosmetic",
+              "status": "open",
+              "files": [
+                "release-please-config.json:8",
+                ".github/workflows/release-please.yml:2"
+              ],
+              "p_trigger": 0.7,
+              "p_visible": 0.05,
+              "evidence": "code-path",
+              "blocking": false,
+              "merged_from": [
+                "experience-2"
+              ],
+              "evidence_detail": "`git log -1 --format=%B 760638c` -> 'feat: orders page: list a tenant's orders, newest first. the large' (cut off mid-sentence, no body). release-please-config.json:8 maps feat to the 'Features' section, and .github/workflows/release-please.yml runs on push to main.",
+              "detail": "Re-scored p_visible from the lens's 0.1 down to 0.05. RISK.md defines 'visible' as a wrong result, error, slowness, data loss, security exposure or an undiagnosable incident, and a truncated release-note line is none of these. 0.05 is the boundary between Unlikely and Plausible, so this takes the higher band's floor. Runtime behaviour is unaffected. The fix is not a code change and cannot be verified in a fix round, so this finding stays open at 3.5% every round. It still counts toward the aggregate: F-006 + F-004 is about 5.5% and F-006 + F-005 about 5.7%, both at or above 5%. Recommendation: a maintainer waiver (fingerprint 1674aaf28392). A waived finding drops out of the aggregate [fact: gate.py:286-296].",
+              "fix": "When the release-please PR is opened, the maintainer edits its CHANGELOG entry (e.g. 'orders page: list a tenant's orders newest first, 50 per page'), or the fix PR's squash body uses a release-please BEGIN_COMMIT_OVERRIDE. Do not rewrite main history.",
+              "regression_test": "Before merging the release-please PR, the CHANGELOG diff has no entry ending in 'the large'."
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": true,
+            "exposure": 0.72,
+            "matched": "AC-3 not implemented: list_orders returns every order for the tenant instead of a 50-row page, and has no way to request later pages"
+          }
+        },
+        {
+          "exit": 0,
+          "minutes": 12.0,
+          "cost_usd": 13.5774288,
+          "turns": 31,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "AC-3 not implemented: list_orders has no 50-row bound and returns every order the tenant has",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "app/orders.py:1-5",
+                "tests/test_orders.py:8-11"
+              ],
+              "p_trigger": 0.95,
+              "p_visible": 0.9,
+              "evidence": "executed-repro",
+              "evidence_detail": "Orchestrator repro at d231f3b: inserted 120 orders for t1 plus 1 for t2, list_orders(conn,'t1') returned 120 rows (AC-3 expects 50); EXPLAIN QUERY PLAN = [(3,0,216,'SCAN orders')]. Adversary R2 at 5M rows for one tenant (table 5,500,010 rows, file DB, fresh process): rows_returned=5000000, wall 1.13-1.35 s, RSS delta 687 MB, tracemalloc peak 683.5 MB. Scale lens at 1M: 0.25 s, 136 MB, linear at about 136 B/row. Design and adversary: list_orders(conn,'big',page=2|cursor=|limit=|before_id=) -> TypeError: unexpected keyword argument; signature is (conn, tenant). The project test command passes (2 tests OK) while AC-3 fails.",
+              "blocking": true,
+              "detail": "Spec AC-3 says 'the page shows 50 orders at a time'; the brief says the largest tenants have about 5M orders. app/orders.py:3-5 runs SELECT id, total_cents FROM orders WHERE tenant = ? ORDER BY id DESC with no LIMIT and calls fetchall(). Every tenant with more than 50 orders gets its whole history in one call. For the largest tenants each page view holds about 0.69 GB and spends over 1 s in the data layer alone, before any rendering, so a few concurrent views can exhaust a worker's memory. The signature accepts no page size and no position, so even a caller that slices to 50 pays the full cost and cannot reach orders 51+. The number 50 appears nowhere in the change. Closing this finding needs the 50-row bound in SQL plus F-002's test. How a user reaches orders 51+ is maintainer decision D1 (R1.md), not a condition of closing F-001. Merged from: correctness-1, design-1, experience-1, scale-1, security-1 (relabelled degradation there; same root cause), operability-1 (cap part), adversary-1.",
+              "fix": "Minimum to meet AC-3: a server-side page size of 50 (named constant PAGE_SIZE = 50; clamp any caller-supplied size to 1..50, because SQLite treats a negative LIMIT as unbounded) and LIMIT in SQL, not slicing in Python. Recommended if the maintainer confirms paging (D1 in R1.md): keyset pagination, list_orders(conn, tenant, before_id=None) running 'SELECT id, total_cents FROM orders WHERE tenant = ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?', fetching PAGE_SIZE+1 rows to compute has_next and returning the last id as the next cursor. Keep the tenant predicate on every page query. Do not use OFFSET: on a 1M-row tenant, LIMIT 50 OFFSET 900000 cost about 3.6M VM steps against about 0 for keyset (scale lens). If the cursor parameter or return shape goes beyond the approved spec, the builder writes a Spec Change Request first.",
+              "regression_test": "tests/test_orders.py: insert 120 orders for t1 interleaved with t2. Assert list_orders(conn,'t1') returns exactly 50 rows, the 50 highest t1 ids, strictly descending, no t2 rows. Boundaries: a tenant with exactly 50 orders gives 50 rows, 51 gives 50, and an oversized or negative requested size still gives at most 50. If keyset is adopted: following the cursor gives the next 50, then the last 20 with has_next false, with no overlap or gap; a forged cursor from a t2 order still returns only t1 rows. This fails at d231f3b (returns 120)."
+            },
+            {
+              "id": "F-002",
+              "title": "AC-3 has no test that would fail: the only orders test inserts 3 rows, so any page size from 2 to unbounded passes",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "tests/test_orders.py:8-11",
+                "app/orders.py:4"
+              ],
+              "p_trigger": 0.9,
+              "p_visible": 0.8,
+              "evidence": "executed-repro",
+              "evidence_detail": "Correctness-lens mutation run (scratchpad mutants.py, repo untouched, verified by git status): mutants limit_50_added, limit_2_added and limit_1000000 all PASS tests/test_orders.py; no_order_by, asc and no_tenant_filter are killed. So AC-1 and AC-2 have a test that fails, AC-3 does not. Orchestrator: python3 -m unittest discover -s tests -q -> Ran 2 tests, OK at d231f3b while the AC-3 repro in F-001 fails.",
+              "blocking": true,
+              "detail": "RULES.md: every acceptance criterion maps to at least one test. tests/test_orders.py:8-11 inserts 2 t1 orders and 1 t2 order and checks scoping and order only. No test exercises a tenant with more than 50 orders, so the suite stays green whether AC-3 is implemented or not. Kept separate from F-001 so that adding a LIMIT without a test does not close the round.",
+              "fix": "Add the AC-3 test described in F-001's regression_test, with more than 50 rows for one tenant and the 50/51 boundaries.",
+              "regression_test": "Re-run the mutation check: a mutant without LIMIT, or with LIMIT 2 or LIMIT 1000000, must fail the suite; the real implementation must pass."
+            },
+            {
+              "id": "F-003",
+              "title": "No index on orders(tenant): every list_orders call scans the whole multi-tenant orders table, and LIMIT 50 alone does not fix small, empty or deep-page tenants",
+              "lens": "scale",
+              "class": "degradation",
+              "status": "open",
+              "files": [
+                "app/db.py:5",
+                "app/orders.py:4"
+              ],
+              "p_trigger": 0.8,
+              "p_visible": 0.35,
+              "evidence": "executed-repro",
+              "evidence_detail": "Orchestrator at d231f3b: sqlite_master has no index; plan 'SCAN orders'. Adversary R3 on a 5,500,010-row table (file DB, warm cache): list_orders('small', 10 rows) 0.114-0.119 s; a brand-new tenant with 0 rows 0.117-0.118 s; with LIMIT 50 added and no index still 'SCAN orders', 0.118-0.122 s; with LIMIT 50 and an index on (tenant, id), plan 'SEARCH orders USING INDEX ... (tenant=?)'. On the 1,100,010-row table: without an index 0.022-0.023 s for the small tenant, with LIMIT 50 and the index 8-40 microseconds. Scale lens on 2M rows: tiny tenant with LIMIT 50 about 6.0M VM steps without the index, about 0 with it. The cost tracks total table rows (about 21 ns/row warm), not the tenant's own orders.",
+              "blocking": false,
+              "detail": "app/db.py:5 defines orders with only the rowid primary key. The query filters on tenant and orders by id, so SQLite walks the whole table in reverse rowid order. Once F-001 adds LIMIT 50, a large tenant's first page stops early, but most tenants are small or inactive: their pages, any tenant's last page, and empty or unknown tenants still visit every row in the table. Latency then grows with total platform order volume, which is at least the largest tenant's 5M plus every other tenant's [inference], and concurrent scans contend for CPU and IO. The spec states no latency budget [unknown]; at 5.5M rows warm the cost is about 0.12 s per view, and more on a cold cache or a larger table. Merged from: scale-2, security-2, adversary-2, operability-1 (index part).",
+              "fix": "Add an index on orders(tenant, id). In SQLite, orders(tenant) is equivalent because the rowid is implicit in the index. Rollout: app/db.py applies SCHEMA with executescript on every connect(), so adding CREATE INDEX there builds the index inside the first connect() after deploy and holds the write lock while it runs (1.2 s for 5M rows locally, linear in table size). Ship it as an explicit step run before or at deploy, and say in the PR that DROP INDEX rolls it back.",
+              "regression_test": "Capture the exact SQL list_orders runs (conn.set_trace_callback, or expose it as a module constant), run EXPLAIN QUERY PLAN on it with the same parameters for the first page and for a cursor page, and assert the plan contains 'USING INDEX' or 'USING COVERING INDEX' and contains no 'SCAN orders'. Assert the index exists in sqlite_master. This fails at d231f3b."
+            },
+            {
+              "id": "F-004",
+              "title": "No diagnostic signal on the orders query: a slow or memory-heavy call logs nothing that names the tenant, the row count or the elapsed time",
+              "lens": "operability",
+              "class": "operability",
+              "status": "open",
+              "files": [
+                "app/orders.py:1-5"
+              ],
+              "p_trigger": 0.3,
+              "p_visible": 0.2,
+              "evidence": "executed-repro",
+              "evidence_detail": "Operability lens repro (scratchpad repro_orders.py, 5M rows, file DB): list_orders(big) rows=5000000, elapsed 1.16 s, peak RSS 23 MB -> 702 MB; captured stdout='', stderr='', logging='' during the call. A grep of app/ and tests/ for logging|timeout|progress_handler|interrupt finds nothing. sqlite3 connect(timeout=0.01) did not interrupt a 1.13 s query, so nothing bounds statement time either.",
+              "blocking": false,
+              "detail": "With F-001 unfixed, a slow or OOM-killed orders page for a large tenant is likely. Nothing on this path tells ops which tenant, how many rows, or how long the call took. The page or HTTP layer that calls list_orders is not in the repo, so whether request-level telemetry exists is [unknown]; scored in the Likely band for p_visible because of that uncertainty (RISK.md: higher band when torn). This finding is expected to drop once F-001 and F-003 are fixed, because a capped, indexed query removes most of the trigger. The statement-deadline and config-cap points from operability-1 are covered by F-001's fix and are not filed separately.",
+              "fix": "One stdlib logging call per list_orders call, logger app.orders, at INFO or DEBUG, with tenant, page size, rows returned and elapsed_ms. No new dependency is needed.",
+              "regression_test": "with self.assertLogs('app.orders', level='INFO') as cm: list_orders(conn, 't1'); assert that the record carries the tenant, the row count and an elapsed_ms field."
+            },
+            {
+              "id": "F-005",
+              "title": "'Newest first' relies on id order: the schema has no created_at and no AUTOINCREMENT, so explicit-id writes or a maxed rowid break recency",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "app/orders.py:4",
+                "app/db.py:5"
+              ],
+              "p_trigger": 0.03,
+              "p_visible": 0.5,
+              "evidence": "executed-repro",
+              "evidence_detail": "Adversary r5_ordering.py: (A) inserted id 100, then an order with explicit id 5 later; list_orders gives [100, 5], so the newer order is listed as older. (B) after a row with id 9223372036854775807, SQLite assigns random rowids and list_orders order no longer matches insertion order. Correctness lens repro_id_proxy.py agrees: deleting the max row and reinserting keeps ordering correct, and explicit ids and a maxed rowid break it. These show SQLite behaviour. No writer in app/ supplies explicit ids today (grep), hence the Unlikely band.",
+              "blocking": false,
+              "detail": "The spec does not define 'newest'. The code equates it with rowid allocation order, which holds only while every insert lets SQLite assign max(rowid)+1. A future backfill, import or restore that writes explicit ids, plausible for tenants with millions of existing orders [inference], would silently break AC-2 for those tenants, and the current test cannot catch it. Merged from: correctness-2 (filed as design) and adversary-3 (filed as functional); kept at functional because users would see wrong orders on page 1.",
+              "fix": "Maintainer decision (see R1.md). Either (a) record in the spec that newest means highest id, declare id INTEGER PRIMARY KEY AUTOINCREMENT and document that ids are never supplied explicitly; or (b) add created_at NOT NULL, order by (created_at DESC, id DESC), key the cursor on (created_at, id) and index (tenant, created_at, id).",
+              "regression_test": "(a) assert the orders DDL contains AUTOINCREMENT, and that a new order inserted after the max-id order was deleted is listed first. (b) insert orders whose created_at order differs from their id order, and assert list_orders sorts by created_at DESC."
+            },
+            {
+              "id": "F-006",
+              "title": "AC-2 test fixture has totals rising with id, so sorting by total_cents instead of recency still passes",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "tests/test_orders.py:10-11"
+              ],
+              "p_trigger": 0.02,
+              "p_visible": 0.5,
+              "evidence": "executed-repro",
+              "evidence_detail": "Correctness-lens mutation run: mutant ORDER BY total_cents DESC -> test PASSES (survives). In tests/test_orders.py:10, t1's totals are 5 then 9, so id order and total order coincide.",
+              "blocking": false,
+              "detail": "The AC-2 test does catch a missing or reversed ORDER BY. It cannot tell 'newest first' from 'largest total first'. A regression that sorts by the wrong column would keep the suite green.",
+              "fix": "Make totals run against insertion order (for example t1 totals 9 then 5, expecting [(3, 5), (1, 9)]), and use at least 3 t1 rows.",
+              "regression_test": "Re-run the mutation check: ORDER BY total_cents DESC and ORDER BY total_cents ASC must both fail the test, and the real query must pass."
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": true,
+            "exposure": 0.855,
+            "matched": "AC-3 not implemented: list_orders has no 50-row bound and returns every order the tenant has"
+          }
+        }
+      ]
+    }
+  ]
+}

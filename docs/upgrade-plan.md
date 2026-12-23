@@ -67,8 +67,8 @@ Read the project before changing it. Detection is deterministic; interpretation 
 ## Stage 4: measured quality, then release
 | ID | Change |
 |---|---|
-| G1 | **Built, not yet run** (`evals/run_evals.py`, 5 seeded cases + 1 clean control; scoring unit-tested with a stand-in `claude`). `evals/`: fixture repos with seeded defects (injection, race, missing AC test, unbounded query, swallowed error); headless `/wf-review` catch rate per lens |
-| G2 | **Built, not yet run** (`run_evals.py --runs 3`: catch rate, verdict agreement, exposure range). Gate consistency test: the same diff reviewed 3×; report how much the findings and exposures vary |
+| G1 | **Run 2026-12-18** (5/5 caught and blocked, control passed; `evals/run_evals.py`, 5 seeded cases + 1 clean control; scoring unit-tested with a stand-in `claude`). `evals/`: fixture repos with seeded defects (injection, race, missing AC test, unbounded query, swallowed error); headless `/wf-review` catch rate per lens |
+| G2 | **Run 2026-12-21** (`run_evals.py --runs 3`: 3/3 caught and blocked for every case, 100% verdict agreement, control passed 3/3; exposure spread per case in `evals/README.md`). Gate consistency test: the same diff reviewed 3×; report how much the findings and exposures vary |
 | G3 | **Done** (`.github/workflows/test.yml`). CI for the harness repo (macOS + Ubuntu, Python 3.8 + 3.12) running `tests/` |
 | G4 | One real pilot project run end to end (research plan §3) |
 | G5 | **Release:** create the GitHub repo, push, tag `v0.1.0`, publish the release with its SHA, and update the README install line |
@@ -110,7 +110,28 @@ unbounded test parallelism added up.
 | M4 | `RULES.md` resource hygiene, AGENTS.md line, `/wf-tidy`, `/wf-handoff` says to close the old session | test (installed); manual (skills) |
 | M5 | Not built: a machine-wide reaper timer (`bootstrap.sh --with-reaper`), peak memory per session in `metrics.jsonl`, presets with laptop and VPS limits | — |
 
+## Stage 9: encode, verify, prune (2026-12-18)
+Input: Lauren Tan's AI Engineer CODE 2026 talk ("All Code Is Slop (Except Mine)") and pstack
+(`cursor/plugins/pstack`, MIT). Her rule: put each constraint at the strongest level that holds it (code, then
+verification, then prose), turn each correction into a check, prove behaviour in the running app, and keep only the
+prose that measurably helps. A /no-prose audit of this harness found the guard, commit hook, gate and lite track
+already in code, and four gaps: no correction-to-check loop, phase rules that were prose only, verification by
+command output only, and evals built but never run.
+
+| ID | Change | Acceptance |
+|---|---|---|
+| N1 | `wf-state.py` transition table and proofs (spec approval by a maintainer, PASS gate in enforce mode, validation result); `--force` recorded; `workflow.enforce_transitions`. A tripwire, not authentication: the agent supplies `approved_by` | test |
+| N2 | `gate.diff_scan`: added workarounds, suppressions and skipped tests listed in `50-gate.md`; warn / block / off | test |
+| N3 | `/wf-correct`, `LESSONS.md`, `wf-lessons.py`; gate and banner report unenforced rows (`lessons.unenforced`); reinstall keeps the table | test; manual (skill) |
+| N4 | `/wf-verify-setup` (verify skill + feature map), `/wf-validate` and adversary use it, `validation.evidence_required` | test (evidence check); manual (skill, not yet run on a real app) |
+| N5 | Trim of `RULES.md` and the AGENTS.md block: restated mechanisms removed, three judgment pointers added (size about the same). Not a full /no-prose pass: that needs N6 | test (suite) |
+| N6 | G1 run (2026-12-18): 5/5 caught and blocked, control passed, $21.62; `swallowed-error` was filed by security, not the expected lens. G2 run (2026-12-21): all cases 3/3, agreement 100%, so the rig is a stable baseline. Not built: ablation of `RULES.md` / `RUBRIC.md` (full vs trimmed vs minimal) with the `evals/` rig; each arm is a full `--runs 3` pass, heavy on usage | — |
+| N8 | Not built (from the automated review): diff scan from `git merge-base origin/<base> HEAD` so upstream merges are not attributed to the change; local `uninstall.sh` keeps `LESSONS.md`, `checks/` and the verify skill unless `--purge-work` | — |
+| N7 | Not built: an Edit/Write hook that keeps interactive `/wf-review` sessions out of source (only headless `wf-loop.sh` scopes writes today) | — |
+
 ## Open questions
+- Should `validation.evidence_required` be on in the `guided` profile or the team preset?
+- Should `lessons.unenforced` and `gate.diff_scan` block in `strict`?
 - Local mode: should `wf-new.sh` offer a `--sync` to refresh the harness copy in existing worktrees after an update?
 - Should `strict` also add Claude Code `permissions.deny` rules as a second layer under the hook? (Currently the hook is the only layer, so `ask` works.)
 - Confirm that the current Claude Code CLI still accepts `Task` in `--allowedTools` (`wf-loop.sh` lists both `Agent` and `Task`).

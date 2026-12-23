@@ -4,7 +4,7 @@ Maintainers = `team.lead` + `team.collaborators` in `.claude/harness/harness.jso
 accept waivers, and ask for git writes. The session start banner names them.
 
 ## Workflow: one phase per session
-plan  -> `/wf-investigate` (fresh session) -> `/wf-spec` (fresh session, maintainer approval required)
+plan  -> `/wf-investigate` (fresh session) -> `/wf-spec` (fresh session) -> a maintainer approves
 build -> `/wf-build` one task at a time -> `/wf-commit` drafts -> commit (see Git)
 review-> `/wf-review` in a FRESH session per round -> `/wf-gate`
 fix   -> `/wf-fix` in the build session -> drafts -> commit -> next review round
@@ -16,9 +16,8 @@ Never do two phases in one session. The only memory between sessions is `.work/<
 ## Git
 - Default: draft only. Do not stage, commit, push, open PRs, merge, tag or release unless a maintainer
   explicitly asks in the current conversation. Then use `/wf-commit apply`; the guard asks them to confirm each command.
-- What is allowed, asked or blocked is set per operation in `harness.json` `git.ops` (profile `strict` = draft only).
-  Never work around the guard (other shells, aliases, scripts, `--no-verify`, editing `.git/`).
-- Commit format: `.claude/harness/COMMITS.md` — type tag, clear title, short body, no Co-Authored-By or AI attribution anywhere.
+- Never work around the guard (other shells, aliases, scripts, `--no-verify`, editing `.git/`).
+- Commit messages: `.claude/harness/COMMITS.md` (the commit-msg hook checks format and attribution).
 
 ## Truthfulness
 - Never claim a check passed without running it in this session. Report the command and the result.
@@ -28,12 +27,13 @@ Never do two phases in one session. The only memory between sessions is `.work/<
 ## Spec is the contract
 - Build only what the approved spec says. A needed deviation = write a Spec Change Request in the build log and stop.
 - Every acceptance criterion maps to at least one test.
-- Lite track (`wf-new.sh --track lite`): a short spec and fewer reviewers, for small low-risk changes only.
-  It upgrades itself to standard when the diff grows or touches critical paths, dependencies or migrations (`wf-track.py`).
 
 ## Quality bar
-- Work ships when `/wf-gate` returns PASS. The gate's strictness (`gate.mode`, thresholds) is project config; never override its output.
+- Work ships when `/wf-gate` returns PASS; never override or reinterpret its output.
 - Prefer boring, observable, configurable solutions over clever ones.
+- Fix root causes. A workaround comment or suppression is not a fix (the gate's `Workaround scan` lists them).
+- When a maintainer corrects you, or a mistake repeats, run `/wf-correct`: make it fail in code, not a new rule here.
+- Prove behaviour in the running app when you can (`/wf-validate` with the project's verify skill), not only by diff.
 
 ## Project context
 - Project conventions (other sections of CLAUDE.md, AGENTS.md, CONTRIBUTING.md) win on style and tooling.

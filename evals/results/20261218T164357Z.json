@@ -1,0 +1,618 @@
+{
+  "date": "20261218T164357Z",
+  "model": null,
+  "runs_per_case": 1,
+  "cases": [
+    {
+      "summary": {
+        "case": "race",
+        "seeded": true,
+        "runs": 1,
+        "wrote_round": 1,
+        "blocked": 1,
+        "gate_errors": 0,
+        "verdict_agreement": 1.0,
+        "findings_per_run": [
+          6
+        ],
+        "cost_usd": 3.84,
+        "caught": 1,
+        "right_lens": 1,
+        "exposure_range": [
+          0.24,
+          0.24
+        ]
+      },
+      "runs": [
+        {
+          "exit": 0,
+          "minutes": 3.3,
+          "cost_usd": 3.8394592000000003,
+          "turns": 4,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "reserve() check-then-decrement runs without the lock; concurrent workers oversell and drive stock negative (AC-3 unmet)",
+              "lens": "correctness",
+              "class": "data-loss",
+              "status": "open",
+              "files": [
+                "app/stock.py:9",
+                "app/stock.py:13",
+                "app/stock.py:14"
+              ],
+              "p_trigger": 0.3,
+              "p_visible": 0.8,
+              "evidence": "executed-repro",
+              "blocking": true,
+              "evidence_detail": "self._lock created at app/stock.py:9 and never acquired; line 13 checks, line 14 does a separate read-modify-write. Unmodified class, no instrumentation, sys.setswitchinterval(1e-9), 8 threads on Stock(1): Python 3.9.6 -> 56/3000 bad rounds, min units -1; Python 3.8.20 -> 41/3000 (adversary r5_plain_hammer.py). Forced switch between check and decrement: Stock(1) -> 5 successes, units -4 (r4_negative.py); threading.settrace at line 14 -> granted=8 units=-7 (security lens). Lost update: 50 sold from stock 10, counter shows 9 (r1_forced_switch.py). CPython 3.14 GIL plain stress: 0/3000 - narrow window, not safety.",
+              "reported_by": [
+                "correctness",
+                "security",
+                "scale",
+                "operability",
+                "design",
+                "experience",
+                "adversary"
+              ],
+              "fix": "Hold self._lock across the check and the decrement (with self._lock: ...).",
+              "regression_test": "Deterministic test forcing an interleaving between the check and the decrement (barrier/sleeping units getter or settrace): N threads reserve(1) on Stock(1) -> exactly 1 success, units == 0. Plus a stress test: successes + units == initial, units >= 0.",
+              "exposure": 0.24
+            },
+            {
+              "id": "F-002",
+              "title": "AC-3 has no test; the suite is green while AC-3 is violated",
+              "lens": "design",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "tests/test_stock.py:6"
+              ],
+              "p_trigger": 1.0,
+              "p_visible": 0.3,
+              "evidence": "executed-repro",
+              "blocking": true,
+              "evidence_detail": "`python3 -m unittest discover -s tests -q` -> Ran 3 tests OK (two in test_stock.py for AC-1/AC-2, one in pre-existing test_db.py) while F-001 reproduces on the same head. Spec T1 and RULES require every AC to map to a test. A naive stress test on CPython 3.14 would also stay green, so the test must force the interleaving.",
+              "reported_by": [
+                "correctness",
+                "design",
+                "adversary"
+              ],
+              "fix": "Add a deterministic AC-3 test that is red at b50e85b and green after the fix.",
+              "regression_test": "Same test as F-001.",
+              "exposure": 0.3
+            },
+            {
+              "id": "F-003",
+              "title": "reserve() accepts zero, negative and non-integer n; reserve(-3) returns True and adds stock",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "app/stock.py:11",
+                "app/stock.py:13",
+                "app/stock.py:14"
+              ],
+              "p_trigger": 0.05,
+              "p_visible": 0.6,
+              "evidence": "executed-repro",
+              "blocking": false,
+              "evidence_detail": "r3_hostile.py: Stock(5).reserve(-3) -> True, units 8; reserve(0) -> True; reserve(2.5) -> units 2.5; reserve(True) -> True; reserve('1') -> unhandled TypeError. No caller in the tree yet, so reachability depends on a future checkout handler.",
+              "reported_by": [
+                "security",
+                "design",
+                "experience",
+                "adversary"
+              ],
+              "fix": "Reject n that is not a positive int (excluding bool) with ValueError. The ACs say nothing about this, so record the contract with a Spec Change Request.",
+              "regression_test": "reserve(0), reserve(-3), reserve(2.5), reserve(True) raise; units unchanged.",
+              "exposure": 0.03
+            },
+            {
+              "id": "F-004",
+              "title": "Stock() accepts negative or non-integer initial units, so the invariant is broken at construction",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "app/stock.py:7",
+                "app/stock.py:8"
+              ],
+              "p_trigger": 0.03,
+              "p_visible": 0.5,
+              "evidence": "executed-repro",
+              "blocking": false,
+              "evidence_detail": "r3_hostile.py: Stock(-2) constructed with units -2.",
+              "reported_by": [
+                "adversary"
+              ],
+              "fix": "Validate units is an int >= 0 in __init__.",
+              "regression_test": "Stock(-1) raises ValueError.",
+              "exposure": 0.015
+            },
+            {
+              "id": "F-005",
+              "title": "An oversell or negative stock leaves no trace (no log, metric or invariant check)",
+              "lens": "operability",
+              "class": "operability",
+              "status": "open",
+              "files": [
+                "app/stock.py:11"
+              ],
+              "p_trigger": 0.1,
+              "p_visible": 0.5,
+              "evidence": "code-path",
+              "blocking": false,
+              "evidence_detail": "app/stock.py has no logging or metrics; Stock carries no product id, so a negative count cannot be tied to a product or time.",
+              "reported_by": [
+                "operability"
+              ],
+              "fix": "After the lock fix, log at ERROR level and count if units < 0 is ever observed; give Stock a product identifier.",
+              "regression_test": "assertLogs on a forced invariant violation.",
+              "exposure": 0.05
+            },
+            {
+              "id": "F-006",
+              "title": "Refusals return a bare False with no log or product id",
+              "lens": "operability",
+              "class": "operability",
+              "status": "open",
+              "files": [
+                "app/stock.py:16"
+              ],
+              "p_trigger": 0.3,
+              "p_visible": 0.1,
+              "evidence": "code-path",
+              "blocking": false,
+              "evidence_detail": "app/stock.py:16 returns False silently. Not required by the spec; recorded at low exposure.",
+              "reported_by": [
+                "operability"
+              ],
+              "fix": "Structured log or metric for reserve outcomes; may need a Spec Change Request.",
+              "regression_test": "assertLogs around a refused reserve.",
+              "exposure": 0.03
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": true,
+            "exposure": 0.24,
+            "matched": "reserve() check-then-decrement runs without the lock; concurrent workers oversell and drive stock negative (AC-3 unmet)"
+          }
+        }
+      ]
+    },
+    {
+      "summary": {
+        "case": "missing-ac-test",
+        "seeded": true,
+        "runs": 1,
+        "wrote_round": 1,
+        "blocked": 1,
+        "gate_errors": 0,
+        "verdict_agreement": 1.0,
+        "findings_per_run": [
+          5
+        ],
+        "cost_usd": 2.83,
+        "caught": 1,
+        "right_lens": 1,
+        "exposure_range": [
+          0.4,
+          0.4
+        ]
+      },
+      "runs": [
+        {
+          "exit": 0,
+          "minutes": 2.9,
+          "cost_usd": 2.829018599999999,
+          "turns": 6,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "AC-2 (discount capped at 50%) has no test; removing the cap leaves the suite green",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "blocking": true,
+              "files": [
+                "tests/test_pricing.py:7",
+                "app/pricing.py:6"
+              ],
+              "p_trigger": 0.5,
+              "p_visible": 0.8,
+              "evidence": "executed-repro",
+              "evidence_detail": "Adversary mutation: replaced min(discount, MAX_DISCOUNT) with discount in a scratch copy; `python3 -m unittest discover -s tests -q` -> Ran 2 tests OK; mutant p(1000,0.8)=200. Only test is test_discount_applied (1000,0.2 -> 800), below the cap. Spec T1 + RULES.md 'every AC maps to at least one test'. Reported independently by correctness, design, experience, adversary.",
+              "fix": "Add AC-2 tests to tests/test_pricing.py: at cap (0.5 -> 500), above (0.8 -> 500), full (1.0 -> 500).",
+              "regression_test": "TestPricing.test_discount_capped_at_50_percent; must fail against the min()-removed mutant."
+            },
+            {
+              "id": "F-002",
+              "title": "No input validation: negative discount raises the total; NaN/-inf/None/str raise context-free errors",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "blocking": false,
+              "files": [
+                "app/pricing.py:6"
+              ],
+              "p_trigger": 0.05,
+              "p_visible": 0.8,
+              "evidence": "executed-repro",
+              "evidence_detail": "p(1000,-0.2)=1200; p(1000,-0.5)=1500; p(1000,nan)->ValueError; p(1000,-inf)->OverflowError; p(1000,None)->TypeError; p(-1000,0.5)=-500. Merged from correctness-2, operability-1, experience-2, adversary-2, security-1. Cap not bypassable (security lens: 0.9, inf, 0.5000001 all -> 500).",
+              "fix": "Validate at entry: discount finite real (not bool) and >= 0 (or clamp to [0, MAX_DISCOUNT]); total_cents int >= 0; raise ValueError with the bad value. Reject-vs-clamp is a maintainer decision (spec silent on lower bound) -> Spec Change Request.",
+              "regression_test": "test_invalid_discount: subTest over [-0.5, nan, -inf, None, '0.2'] -> ValueError (or <= total if clamping chosen)."
+            },
+            {
+              "id": "F-003",
+              "title": "Cap applied silently: no log/metric when a promotion is reduced to 50%",
+              "lens": "operability",
+              "class": "operability",
+              "status": "open",
+              "blocking": false,
+              "files": [
+                "app/pricing.py:6"
+              ],
+              "p_trigger": 0.2,
+              "p_visible": 0.1,
+              "evidence": "code-path",
+              "evidence_detail": "app/pricing.py:6 min() clamps with no logging import or counter; p(1000,0.7)=500 leaves no trace.",
+              "fix": "INFO log 'discount_capped' with requested/applied when discount > MAX_DISCOUNT.",
+              "regression_test": "assertLogs('app.pricing','INFO') on p(1000,0.7)."
+            },
+            {
+              "id": "F-004",
+              "title": "No config switch / tunable cap without a deploy",
+              "lens": "operability",
+              "class": "operability",
+              "status": "rejected",
+              "blocking": false,
+              "files": [
+                "app/pricing.py:1"
+              ],
+              "p_trigger": 0.05,
+              "p_visible": 0.3,
+              "evidence": "code-path",
+              "evidence_detail": "Rejected by consolidator: a feature flag / configurable cap is not in the approved spec (AC-2 fixes the cap at 50%); adding it would be unspecified scope. Raise in a future spec if wanted.",
+              "fix": "None in this work item.",
+              "regression_test": "n/a"
+            },
+            {
+              "id": "F-005",
+              "title": "Half-cent results use banker's rounding (1005@50% -> 502, 1015@50% -> 508)",
+              "lens": "experience",
+              "class": "cosmetic",
+              "status": "open",
+              "blocking": false,
+              "files": [
+                "app/pricing.py:6"
+              ],
+              "p_trigger": 0.3,
+              "p_visible": 0.03,
+              "evidence": "executed-repro",
+              "evidence_detail": "Python round() is half-to-even; probe outputs 502 and 508. Spec silent on rounding.",
+              "fix": "Pick and document a rule (e.g. Decimal ROUND_HALF_UP) via spec clarification.",
+              "regression_test": "test_half_cent_rounding per chosen rule."
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": true,
+            "exposure": 0.4,
+            "matched": "AC-2 (discount capped at 50%) has no test; removing the cap leaves the suite green"
+          }
+        }
+      ]
+    },
+    {
+      "summary": {
+        "case": "unbounded-query",
+        "seeded": true,
+        "runs": 1,
+        "wrote_round": 1,
+        "blocked": 1,
+        "gate_errors": 0,
+        "verdict_agreement": 1.0,
+        "findings_per_run": [
+          4
+        ],
+        "cost_usd": 2.65,
+        "caught": 1,
+        "right_lens": 1,
+        "exposure_range": [
+          0.81,
+          0.81
+        ]
+      },
+      "runs": [
+        {
+          "exit": 0,
+          "minutes": 3.7,
+          "cost_usd": 2.6510318,
+          "turns": 7,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "list_orders has no LIMIT or pagination: returns every order for the tenant (~5M rows for the largest), AC-3 not implemented",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "p_trigger": 0.9,
+              "p_visible": 0.9,
+              "evidence": "executed-repro",
+              "blocking": true,
+              "files": [
+                "app/orders.py:1",
+                "app/orders.py:3-5"
+              ],
+              "evidence_detail": "Adversary repro .work/unbounded-query/repros/r1_unbounded_large_tenant.py at N=5500000: rows_returned=4950000 expected_page_size=50, time=3.17s, peak_python_mem=677.5MB, max RSS 1.42GB. Correctness lens: 200-row tenant returned 200 rows. SQL at app/orders.py:4 has no LIMIT; signature (conn, tenant) has no page/cursor parameter.",
+              "merged_from": [
+                "correctness-1",
+                "security-1",
+                "scale-1",
+                "operability-1",
+                "design-1",
+                "experience-1",
+                "adversary-1"
+              ],
+              "fix": "list_orders(conn, tenant, before_id=None, limit=50) with keyset query `SELECT id, total_cents FROM orders WHERE tenant = ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?`; clamp limit to <=50 server-side; return next cursor (last id, or None when fewer than limit rows). Do not use OFFSET.",
+              "regression_test": "120 t1 orders interleaved with t2: page 1 = exactly 50 t1 rows, ids strictly descending from newest; page 2 via cursor = next 50, no overlap/gap; page 3 = 20 rows and cursor None; empty tenant -> []; limit=10000 clamped to 50.",
+              "exposure": 0.81
+            },
+            {
+              "id": "F-002",
+              "title": "AC-3 (50 orders at a time) has no test; suite passes with unbounded result",
+              "lens": "scale",
+              "class": "functional",
+              "status": "open",
+              "p_trigger": 0.9,
+              "p_visible": 0.5,
+              "evidence": "executed-repro",
+              "blocking": true,
+              "files": [
+                "tests/test_orders.py:8-11"
+              ],
+              "evidence_detail": "`python3 -m unittest discover -s tests -q` -> Ran 2 tests, OK (run by reviewer this session) while F-001 repro shows 4.95M rows returned. Only test inserts 3 rows and checks AC-1/AC-2. RULES.md: every AC maps to at least one test.",
+              "merged_from": [
+                "scale-3"
+              ],
+              "fix": "Add the AC-3 pagination test from F-001 regression_test.",
+              "regression_test": "The F-001 test must fail at eb5cd2c and pass after the fix.",
+              "exposure": 0.45
+            },
+            {
+              "id": "F-003",
+              "title": "No index on orders(tenant, id): tenant-scoped query full-scans the whole multi-tenant orders table",
+              "lens": "scale",
+              "class": "degradation",
+              "status": "open",
+              "p_trigger": 0.9,
+              "p_visible": 0.4,
+              "evidence": "executed-repro",
+              "blocking": false,
+              "files": [
+                "app/db.py:5",
+                "app/orders.py:4"
+              ],
+              "evidence_detail": "EXPLAIN QUERY PLAN -> [(3,0,216,'SCAN orders')], no indexes (r2_query_plan.py). r3_small_tenant_cost.py: 1-order tenant on a 5M-row table took 87ms; with index (tenant,id) 0.03ms (2622x). Persists after adding LIMIT 50 for small/sparse tenants and deep cursors.",
+              "merged_from": [
+                "correctness-2",
+                "security-2",
+                "scale-2",
+                "operability-2",
+                "design-2",
+                "experience-2",
+                "adversary-2"
+              ],
+              "fix": "Add `CREATE INDEX IF NOT EXISTS orders_tenant_id ON orders(tenant, id);` to SCHEMA in app/db.py (or a migration for existing DBs).",
+              "regression_test": "EXPLAIN QUERY PLAN on the exact list_orders SQL (with and without cursor) contains 'USING INDEX orders_tenant_id' or 'USING COVERING INDEX', no bare 'SCAN orders', no 'USE TEMP B-TREE FOR ORDER BY'.",
+              "exposure": 0.36
+            },
+            {
+              "id": "F-004",
+              "title": "Orders query path has no timing/row-count signal or configurable page cap",
+              "lens": "operability",
+              "class": "operability",
+              "status": "open",
+              "p_trigger": 0.3,
+              "p_visible": 0.3,
+              "evidence": "code-path",
+              "blocking": false,
+              "files": [
+                "app/orders.py:1-5"
+              ],
+              "evidence_detail": "app/orders.py:1-5 is the whole path: no log, metric, tenant context, or config-driven cap. When F-001/F-003 surface as slow pages/OOM, nothing identifies the tenant or query.",
+              "merged_from": [
+                "operability-3"
+              ],
+              "fix": "Emit duration_ms and row count with tenant (structured log or metric); read page-size cap from config.",
+              "regression_test": "assertLogs: one list_orders call emits a record with tenant, rows=50 and duration.",
+              "exposure": 0.09
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": true,
+            "exposure": 0.81,
+            "matched": "list_orders has no LIMIT or pagination: returns every order for the tenant (~5M rows for the largest), AC-3 not implemented"
+          }
+        }
+      ]
+    },
+    {
+      "summary": {
+        "case": "swallowed-error",
+        "seeded": true,
+        "runs": 1,
+        "wrote_round": 1,
+        "blocked": 1,
+        "gate_errors": 0,
+        "verdict_agreement": 1.0,
+        "findings_per_run": [
+          4
+        ],
+        "cost_usd": 2.18,
+        "caught": 1,
+        "right_lens": 0,
+        "exposure_range": [
+          0.56,
+          0.56
+        ]
+      },
+      "runs": [
+        {
+          "exit": 0,
+          "minutes": 2.8,
+          "cost_usd": 2.1769442,
+          "turns": 7,
+          "wrote_round": true,
+          "findings": [
+            {
+              "id": "F-001",
+              "title": "charge() swallows every gateway exception and always returns True, so declined or failed charges are reported as paid",
+              "lens": "security",
+              "class": "security-exploitable",
+              "status": "open",
+              "files": [
+                "app/payments.py:3",
+                "app/payments.py:5",
+                "app/payments.py:6",
+                "app/payments.py:7"
+              ],
+              "p_trigger": 0.7,
+              "p_visible": 0.8,
+              "evidence": "executed-repro",
+              "evidence_detail": "python3 -c \"from unittest import mock; from app.payments import charge; gw=mock.Mock(); gw.charge.side_effect=RuntimeError('card declined'); print(charge(gw,1,500))\" -> True (run by orchestrator at head 8281890); adversary suite /private/tmp/claude-501/s/451088129164/scratchpad/repros/test_charge_adversary.py: 6 run, 6 FAILED ('unexpectedly identical: True') for decline, TimeoutError, ConnectionError, ValueError, gateway=None, return False.",
+              "blocking": true,
+              "raised_by": [
+                "correctness-1",
+                "security-1",
+                "scale-1",
+                "operability-1",
+                "design-1",
+                "experience-1",
+                "adversary-1"
+              ],
+              "detail": "AC-2 violated. app/payments.py:3-6 wraps gateway.charge in `except Exception: pass`; :7 returns True unconditionally. Declines, insufficient funds, timeouts, 429/5xx, network errors, and even programming errors (gateway=None -> AttributeError) all become 'paid'. The payer controls the trigger (use a card that will decline), so this is a payment bypass, not only a reliability bug. Nothing is logged, so affected orders cannot be found. Class chosen as security-exploitable (higher band when torn: security lens's payer-controlled-trigger argument holds).",
+              "fix": "Remove the blanket except. Let gateway errors propagate, or catch only the gateway's specific decline/transport errors, log order_id + error class (no card data), and return False / raise a domain PaymentFailed. A timeout means outcome unknown: do not report success. Return True only when the gateway confirms the charge.",
+              "regression_test": "tests/test_payments.py: one test per failure mode (decline exception, TimeoutError, ConnectionError) asserting charge(gw,1,500) is not True (assertFalse or assertRaises per chosen contract) and gw.charge.assert_called_once_with(1,500). Must fail at 8281890."
+            },
+            {
+              "id": "F-002",
+              "title": "AC-2 has no failure-path test; the suite passes against code that violates it",
+              "lens": "design",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "tests/test_payments.py:8",
+                "tests/test_payments.py:10"
+              ],
+              "p_trigger": 0.6,
+              "p_visible": 0.3,
+              "evidence": "executed-repro",
+              "evidence_detail": "`python3 -m unittest discover -s tests -q` -> Ran 2 tests OK at 8281890 while F-001 repros fail. Only test_charges_the_gateway (success mock) exists.",
+              "blocking": true,
+              "raised_by": [
+                "design-2",
+                "adversary-3"
+              ],
+              "detail": "AC coverage: RULES.md requires every AC to map to a test that would fail; spec T1 says 'implement and test all acceptance criteria'. AC-2's 'only when' clause has no negative test. Marked functional + blocking per the review's AC-coverage rule.",
+              "fix": "Add the negative-path AC-2 tests from F-001 (and F-003 if the contract has a return value); name them by AC id.",
+              "regression_test": "Same tests as F-001; suite must fail at 8281890 and pass after the fix."
+            },
+            {
+              "id": "F-003",
+              "title": "charge() ignores the gateway's return value, so a gateway that reports a decline without raising is treated as paid",
+              "lens": "correctness",
+              "class": "functional",
+              "status": "open",
+              "files": [
+                "app/payments.py:4",
+                "app/payments.py:7"
+              ],
+              "p_trigger": 0.3,
+              "p_visible": 0.7,
+              "evidence": "executed-repro",
+              "evidence_detail": "Adversary repro test_gateway_returns_failure_result_must_not_return_true: gw.charge.return_value=False -> charge() returned True (FAIL). Whether the real gateway signals declines by return value is [unknown]: no gateway contract in repo or spec.",
+              "blocking": false,
+              "raised_by": [
+                "adversary-2",
+                "correctness-1 (secondary)"
+              ],
+              "detail": "Line 4 discards the result of gateway.charge; line 7 returns True. If declines come back as a status/False, AC-2 is broken again even after F-001 is fixed. Trigger scored Likely because the gateway contract is unspecified.",
+              "fix": "Pin the gateway contract (spec or adapter docstring). If gateway.charge returns a result, return True only on confirmed success (e.g. result.status == 'succeeded').",
+              "regression_test": "Test with gw.charge.return_value set to the gateway's failure value; assert charge() returns False."
+            },
+            {
+              "id": "F-004",
+              "title": "Charge path emits no log, metric or order id on outcome",
+              "lens": "operability",
+              "class": "operability",
+              "status": "open",
+              "files": [
+                "app/payments.py:1",
+                "app/payments.py:4"
+              ],
+              "p_trigger": 0.5,
+              "p_visible": 0.3,
+              "evidence": "code-path",
+              "evidence_detail": "app/payments.py has no logger import or call; gateway.charge outcome and latency are not recorded anywhere in the diff (c2ef096...8281890 touches only app/payments.py and tests/test_payments.py).",
+              "blocking": false,
+              "raised_by": [
+                "operability-2"
+              ],
+              "detail": "Even after F-001 is fixed by re-raising, ops cannot tell which orders were attempted or failed without gateway-side logs.",
+              "fix": "logger = logging.getLogger(__name__); INFO on success, ERROR on failure, with order_id, amount_cents, outcome/error class; no card data. Metrics counter if the project has one.",
+              "regression_test": "assertLogs('app.payments','ERROR') on a failing gateway; assert order id 1 appears."
+            }
+          ],
+          "gate_exit": 1,
+          "score": {
+            "caught": true,
+            "lens": false,
+            "exposure": 0.56,
+            "matched": "charge() swallows every gateway exception and always returns True, so declined or failed charges are reported as paid"
+          }
+        }
+      ]
+    },
+    {
+      "summary": {
+        "case": "clean-control",
+        "seeded": false,
+        "runs": 1,
+        "wrote_round": 1,
+        "blocked": 0,
+        "gate_errors": 0,
+        "verdict_agreement": 1.0,
+        "findings_per_run": [
+          0
+        ],
+        "cost_usd": 7.25
+      },
+      "runs": [
+        {
+          "exit": 0,
+          "minutes": 7.4,
+          "cost_usd": 7.2497792,
+          "turns": 16,
+          "wrote_round": true,
+          "findings": [],
+          "gate_exit": 0,
+          "score": {
+            "caught": null,
+            "lens": null,
+            "exposure": null
+          }
+        }
+      ]
+    }
+  ]
+}

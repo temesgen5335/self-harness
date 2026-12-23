@@ -21,6 +21,14 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from hconfig import ConfigError, is_team_member, load, required_checks, team_members  # noqa: E402
 
 
+def lessons_report(root: pathlib.Path, cfg: dict) -> dict:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("wf_lessons", pathlib.Path(__file__).with_name("wf-lessons.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)  # type: ignore[union-attr]
+    return mod.report(root, cfg)
+
+
 def review_plan(root: pathlib.Path, cfg: dict, slug: str) -> dict:
     """The track-aware lens plan from wf-track.py (a hyphenated script, so loaded by path)."""
     import importlib.util
@@ -129,6 +137,32 @@ def waiver_for(f: dict, fp: str, waivers: list[dict], cfg: dict, notes: list[str
     return None
 
 
+def diff_scan(base: str, work_dir: str, sc: dict) -> list[str]:
+    """Added lines in base..HEAD that match a workaround/suppression pattern, as 'path:line: text'."""
+    pats = [re.compile(x, re.I) for x in sc.get("patterns", [])]
+    if not pats:
+        return []
+    out = subprocess.run(["git", "-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff",
+                          "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", f"{base}..HEAD", "--", ".",
+                          f":(exclude){work_dir}"], capture_output=True, encoding="utf-8", errors="replace").stdout
+    hits, path, line, prev = [], "", 0, ""
+    for raw in out.splitlines():
+        if raw.startswith("+++ ") and (prev.startswith("--- a/") or prev == "--- /dev/null"):
+            path = raw[6:].rstrip("\t") if raw.startswith("+++ b/") else ""
+            prev = raw
+            continue
+        prev = raw
+        if raw.startswith("@@"):
+            m = re.search(r"\+(\d+)", raw)
+            line = int(m.group(1)) if m else 0
+        if raw.startswith("+") and path:
+            if not any(fnmatch.fnmatch(path, g) or fnmatch.fnmatch("/" + path, g) for g in sc.get("exclude", [])) \
+                    and any(x.search(raw[1:]) for x in pats):
+                hits.append(f"{path}:{line}: {raw[1:].strip()[:120]}")
+            line += 1
+    return hits
+
+
 def main() -> int:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     flags = {a for a in sys.argv[1:] if a.startswith("--")}
@@ -206,6 +240,30 @@ def main() -> int:
             if missing:
                 blocks.append(f"review incomplete — lenses not run: {', '.join(missing)}")
 
+    # Workarounds and suppressions the change adds (gate.diff_scan).
+    scan_hits: list[str] = []
+    sc = g.get("diff_scan", {})
+    if sc.get("mode", "off") != "off" and files:
+        state_p = work / "state.json"
+        base = str(data.get("base") or (json.loads(state_p.read_text()).get("base", "") if state_p.exists() else ""))
+        if is_commit(base):
+            scan_hits = diff_scan(base, work_dir, sc)
+            if scan_hits:
+                msg = (f"{len(scan_hits)} added line(s) patch over a problem (workaround, suppression, skipped test) — "
+                       "fix the root cause or ask a maintainer to accept it; see 'Workaround scan'")
+                (blocks if sc["mode"] == "block" else warnings).append(msg)
+        else:
+            warnings.append("diff scan skipped: no base commit in the review or state.json")
+
+    # Lessons whose rule nothing enforces yet (lessons.unenforced).
+    lmode = cfg.get("lessons", {}).get("unenforced", "off")
+    if lmode != "off":
+        lr = lessons_report(root, cfg)
+        weak = lr["unenforced"] + lr["missing_enforcer"]
+        if weak:
+            (blocks if lmode == "block" else warnings).append(
+                f"lessons without a working enforcer in {lr['file']}: {', '.join(weak)} — run /wf-correct")
+
     findings = data.get("findings", [])
     if not isinstance(findings, list):
         blocks.append("'findings' must be a list")
@@ -268,6 +326,10 @@ def main() -> int:
     if verdict == "ESCALATE":
         out += ["## Escalation", "Max review rounds reached. Likely a design problem, not a bug list:",
                 "revisit the spec with a maintainer before another fix round.", ""]
+    if scan_hits:
+        cap = int(sc.get("max_listed", 20))
+        out += ["## Workaround scan", *[f"- `{h}`" for h in scan_hits[:cap]],
+                *([f"- … {len(scan_hits) - cap} more"] if len(scan_hits) > cap else []), ""]
     if rows:
         out += ["## Open findings", "Waive by fingerprint (see /wf-gate).", "",
                 "| ID | Fingerprint | Class | Evidence | Exposure | Limit | Verdict | Title |",
